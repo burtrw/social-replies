@@ -10,6 +10,22 @@ When someone posts about or replies to one of your posts on X, Threads or anothe
 
 Built for **block themes**. It works with the core Comments block and takes its look from your theme.
 
+### Let an agent keep up with it
+
+You don't have to paste links by hand. Social Replies gives AI agents tools to manage these replies for you, so you can ask Claude or another agent something like:
+
+> *"Find posts on X and Threads that link to my latest article and add them as replies."*
+
+The agent finds the posts with its own web search. Then it uses the plugin to:
+
+- **preview** each link before adding it
+- **check** what's already on the post, so nothing is added twice
+- **add** each one, nested under the comment it answers
+- **fix** names, text or dates, or **move** a reply under a different comment
+- **remove** anything you don't want
+
+It works through MCP clients, the WordPress.com connector, or plain REST, on WordPress 6.9+. Only logged-in users who can moderate comments can use it. Details are in [For agents and connectors](#for-agents-and-connectors-wordpress-69).
+
 ## What it does
 
 - **Social replies as comments.** Each one is a real WordPress comment of type `social`. It counts toward your comment total, appears under **Comments**, and can be edited, unapproved or trashed like any other comment.
