@@ -1,13 +1,18 @@
 <?php
 /**
  * Plugin Name:       RB Social Replies
- * Description:       Show posts and replies from X, Threads and other networks that link to a blog post as labeled comments that link back to the original.
- * Version:           0.4.0
+ * Plugin URI:        https://github.com/burtrw/rb-social-replies
+ * Description:       Show posts and replies from X, Threads and other networks that link to a blog post, and pingbacks from other sites, as labeled comments that link back to the original. For block themes.
+ * Version:           0.5.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Ronnie Burt
+ * Author URI:        https://ronnieburt.com
  * License:           GPL-2.0-or-later
+ * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       rb-social-replies
+ * Domain Path:       /languages
+ * Update URI:        https://github.com/burtrw/rb-social-replies
  *
  * Each social post is stored as a real comment with comment_type "social", so it
  * counts toward the comment total and can be moderated, edited or trashed under
@@ -15,13 +20,29 @@
  *   _rb_platform    x | threads | bluesky | mastodon | linkedin | other
  *   _rb_source_url  link to the original post
  *   _rb_handle      the author's @handle, without the @
- *   _rb_avatar      avatar URL (Threads avatars are copied to this site)
+ *   _rb_avatar      photo URL (copied into the Media Library)
+ *   _rb_avatar_id   attachment ID of that copy
  */
 
 defined( 'ABSPATH' ) || exit;
 
 const RB_SOCIAL_TYPE    = 'social';
-const RB_SOCIAL_VERSION = '0.4.0';
+const RB_SOCIAL_VERSION = '0.5.0';
+const RB_SOCIAL_FILE    = __FILE__;
+
+add_action(
+	'init',
+	function () {
+		load_plugin_textdomain( 'rb-social-replies', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
+	}
+);
+
+/**
+ * Post types that can have social replies. Filter with rb_social_post_types.
+ */
+function rb_social_post_types() {
+	return (array) apply_filters( 'rb_social_post_types', array( 'post' ) );
+}
 
 // Abilities for agents and connectors (WordPress 6.9+).
 if ( function_exists( 'wp_register_ability' ) ) {
@@ -39,7 +60,7 @@ function rb_social_platforms() {
 		'bluesky'  => array( 'label' => 'Bluesky', 'profile' => 'https://bsky.app/profile/%s' ),
 		'mastodon' => array( 'label' => 'Mastodon', 'profile' => '' ),
 		'linkedin' => array( 'label' => 'LinkedIn', 'profile' => '' ),
-		'other'    => array( 'label' => 'the web', 'profile' => '' ),
+		'other'    => array( 'label' => __( 'the web', 'rb-social-replies' ), 'profile' => '' ),
 	);
 }
 
@@ -186,25 +207,72 @@ function rb_social_handle_from_url( $url, $platform ) {
 }
 
 /**
- * Threads avatar links are signed and expire, so keep a copy on this site.
+ * Threads photo links are signed and expire, so keep a copy in the Media
+ * Library, attached to the post. Returns the copy's URL and attachment ID, or
+ * the URL unchanged when it is already on this site (or empty when the copy fails).
+ *
+ * @return array{url:string,id:int}
  */
-function rb_social_store_avatar( $remote_url ) {
+function rb_social_store_avatar( $remote_url, $post_id = 0, $title = '' ) {
+	$none = array(
+		'url' => '',
+		'id'  => 0,
+	);
 	if ( '' === $remote_url ) {
-		return '';
+		return $none;
 	}
 	$home_host = wp_parse_url( home_url(), PHP_URL_HOST );
 	if ( wp_parse_url( $remote_url, PHP_URL_HOST ) === $home_host ) {
-		return $remote_url;
+		return array(
+			'url' => $remote_url,
+			'id'  => (int) attachment_url_to_postid( $remote_url ),
+		);
 	}
 	$response = wp_remote_get( $remote_url, array( 'timeout' => 10 ) );
-	$type     = wp_remote_retrieve_header( $response, 'content-type' );
+	$type     = (string) wp_remote_retrieve_header( $response, 'content-type' );
 	$body     = wp_remote_retrieve_body( $response );
-	if ( 200 !== wp_remote_retrieve_response_code( $response ) || '' === $body || 0 !== strpos( (string) $type, 'image/' ) || strlen( $body ) > 2 * MB_IN_BYTES ) {
-		return '';
+	if ( 200 !== wp_remote_retrieve_response_code( $response ) || '' === $body || 0 !== strpos( $type, 'image/' ) || strlen( $body ) > 2 * MB_IN_BYTES ) {
+		return $none;
 	}
-	$ext    = ( false !== strpos( $type, 'png' ) ) ? 'png' : ( ( false !== strpos( $type, 'webp' ) ) ? 'webp' : 'jpg' );
-	$upload = wp_upload_bits( 'rb-social-' . md5( $remote_url ) . '.' . $ext, null, $body );
-	return empty( $upload['error'] ) ? $upload['url'] : '';
+
+	require_once ABSPATH . 'wp-admin/includes/file.php';
+	require_once ABSPATH . 'wp-admin/includes/media.php';
+	require_once ABSPATH . 'wp-admin/includes/image.php';
+
+	$ext = ( false !== strpos( $type, 'png' ) ) ? 'png' : ( ( false !== strpos( $type, 'webp' ) ) ? 'webp' : 'jpg' );
+	$tmp = wp_tempnam( 'rb-social' );
+	if ( ! $tmp || false === file_put_contents( $tmp, $body ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+		return $none;
+	}
+	$id = media_handle_sideload(
+		array(
+			'name'     => 'social-photo-' . substr( md5( $remote_url ), 0, 12 ) . '.' . $ext,
+			'tmp_name' => $tmp,
+		),
+		(int) $post_id,
+		'' !== $title ? $title : __( 'Social reply photo', 'rb-social-replies' )
+	);
+	if ( is_wp_error( $id ) ) {
+		@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+		return $none;
+	}
+	update_post_meta( $id, '_rb_social_photo', 1 );
+	return array(
+		'url' => (string) wp_get_attachment_url( $id ),
+		'id'  => (int) $id,
+	);
+}
+
+/**
+ * Save a photo for a social reply (copying it in) and remember the copy.
+ */
+function rb_social_set_avatar( $comment_id, $remote_url ) {
+	$comment = get_comment( $comment_id );
+	$title   = $comment ? sprintf( /* translators: %s: name of the person */ __( 'Photo: %s', 'rb-social-replies' ), $comment->comment_author ) : '';
+	$photo   = '' === $remote_url ? array( 'url' => '', 'id' => 0 ) : rb_social_store_avatar( $remote_url, $comment ? $comment->comment_post_ID : 0, $title );
+	update_comment_meta( $comment_id, '_rb_avatar', esc_url_raw( $photo['url'] ) );
+	update_comment_meta( $comment_id, '_rb_avatar_id', (int) $photo['id'] );
+	return $photo['url'];
 }
 
 /* -------------------------------------------------------------------------
@@ -242,17 +310,19 @@ function rb_social_check_parent( $post_id, $parent_id, $comment_id = 0 ) {
 	}
 	$parent = get_comment( $parent_id );
 	if ( ! $parent || (int) $parent->comment_post_ID !== (int) $post_id ) {
-		return new WP_Error( 'rb_social_parent', sprintf( 'Comment %d is not on this post.', $parent_id ) );
+		/* translators: %d: comment ID */
+		return new WP_Error( 'rb_social_parent', sprintf( __( 'Comment %d is not on this post.', 'rb-social-replies' ), $parent_id ) );
 	}
 	if ( in_array( $parent->comment_approved, array( 'trash', 'spam', 'post-trashed' ), true ) ) {
-		return new WP_Error( 'rb_social_parent', sprintf( 'Comment %d is in the trash or marked as spam.', $parent_id ) );
+		/* translators: %d: comment ID */
+		return new WP_Error( 'rb_social_parent', sprintf( __( 'Comment %d is in the trash or marked as spam.', 'rb-social-replies' ), $parent_id ) );
 	}
 	if ( $comment_id ) {
 		// Walk up from the new parent; finding the reply itself would make a loop.
 		$check = $parent;
 		while ( $check ) {
 			if ( (int) $check->comment_ID === (int) $comment_id ) {
-				return new WP_Error( 'rb_social_parent', 'A reply cannot be nested under itself or under one of its own replies.' );
+				return new WP_Error( 'rb_social_parent', __( 'A reply cannot be nested under itself or under one of its own replies.', 'rb-social-replies' ) );
 			}
 			$check = $check->comment_parent ? get_comment( $check->comment_parent ) : null;
 		}
@@ -310,12 +380,16 @@ function rb_social_add( $post_id, $fields ) {
 				'_rb_platform'   => $platform,
 				'_rb_source_url' => $url,
 				'_rb_handle'     => $handle,
-				'_rb_avatar'     => esc_url_raw( rb_social_store_avatar( esc_url_raw( (string) $fields['avatar'] ) ) ),
 			),
 		)
 	);
-
-	return $comment_id ? (int) $comment_id : new WP_Error( 'rb_social_save', __( 'Could not save this reply.', 'rb-social-replies' ) );
+	if ( ! $comment_id ) {
+		return new WP_Error( 'rb_social_save', __( 'Could not save this reply.', 'rb-social-replies' ) );
+	}
+	if ( ! empty( $fields['avatar'] ) ) {
+		rb_social_set_avatar( $comment_id, esc_url_raw( (string) $fields['avatar'] ) );
+	}
+	return (int) $comment_id;
 }
 
 /* -------------------------------------------------------------------------
@@ -323,9 +397,9 @@ function rb_social_add( $post_id, $fields ) {
  * ---------------------------------------------------------------------- */
 
 add_action(
-	'add_meta_boxes_post',
+	'add_meta_boxes',
 	function () {
-		add_meta_box( 'rb-social-replies', __( 'Social replies', 'rb-social-replies' ), 'rb_social_render_box', 'post', 'normal', 'default' );
+		add_meta_box( 'rb-social-replies', __( 'Social replies', 'rb-social-replies' ), 'rb_social_render_box', rb_social_post_types(), 'normal', 'default' );
 	}
 );
 
@@ -387,13 +461,13 @@ function rb_social_render_box( $post ) {
 				</select>
 			</label>
 			<label><?php esc_html_e( 'Name', 'rb-social-replies' ); ?><input type="text" data-field="name"></label>
-			<label><?php esc_html_e( 'Handle', 'rb-social-replies' ); ?><input type="text" data-field="handle" placeholder="without the @"></label>
+			<label><?php esc_html_e( 'Handle', 'rb-social-replies' ); ?><input type="text" data-field="handle" placeholder="<?php esc_attr_e( 'without the @', 'rb-social-replies' ); ?>"></label>
 			<label><?php esc_html_e( 'Posted', 'rb-social-replies' ); ?><input type="datetime-local" data-field="date"></label>
 		</div>
 		<label class="rb-social-admin__full"><?php esc_html_e( 'Text (leave empty for a share with no comment)', 'rb-social-replies' ); ?>
 			<textarea data-field="text" rows="3" class="widefat"></textarea>
 		</label>
-		<label class="rb-social-admin__full"><?php esc_html_e( 'Photo URL (optional; initials are shown without one)', 'rb-social-replies' ); ?>
+		<label class="rb-social-admin__full"><?php esc_html_e( 'Photo URL (optional; the network logo is shown without one)', 'rb-social-replies' ); ?>
 			<input type="url" data-field="avatar" class="widefat">
 		</label>
 
@@ -408,7 +482,7 @@ function rb_social_render_box( $post ) {
 add_action(
 	'admin_enqueue_scripts',
 	function ( $hook ) {
-		if ( ! in_array( $hook, array( 'post.php', 'post-new.php' ), true ) || 'post' !== get_current_screen()->post_type ) {
+		if ( ! in_array( $hook, array( 'post.php', 'post-new.php' ), true ) || ! in_array( get_current_screen()->post_type, rb_social_post_types(), true ) ) {
 			return;
 		}
 		$base = plugin_dir_url( __FILE__ ) . 'assets/';
@@ -483,6 +557,39 @@ add_action(
 );
 
 /* -------------------------------------------------------------------------
+ * Settings > Discussion: what happens on uninstall
+ * ---------------------------------------------------------------------- */
+
+add_action(
+	'admin_init',
+	function () {
+		register_setting(
+			'discussion',
+			'rb_social_delete_on_uninstall',
+			array(
+				'type'              => 'boolean',
+				'default'           => false,
+				'sanitize_callback' => 'rest_sanitize_boolean',
+			)
+		);
+		add_settings_field(
+			'rb_social_delete_on_uninstall',
+			__( 'Social replies', 'rb-social-replies' ),
+			function () {
+				printf(
+					'<label><input type="checkbox" name="rb_social_delete_on_uninstall" value="1" %1$s> %2$s</label><p class="description">%3$s</p>',
+					checked( get_option( 'rb_social_delete_on_uninstall' ), true, false ),
+					esc_html__( 'Delete social replies and their saved photos when the RB Social Replies plugin is deleted', 'rb-social-replies' ),
+					esc_html__( 'Left unticked, they stay in Comments (shown as plain comments) and the photos stay in the Media Library. Pingbacks are never deleted.', 'rb-social-replies' )
+				);
+			},
+			'discussion',
+			'default'
+		);
+	}
+);
+
+/* -------------------------------------------------------------------------
  * Admin: extra fields on Comments > Edit for social replies
  * ---------------------------------------------------------------------- */
 
@@ -526,9 +633,8 @@ add_action(
 		update_comment_meta( $comment_id, '_rb_source_url', isset( $_POST['rb_social_source_url'] ) ? esc_url_raw( wp_unslash( $_POST['rb_social_source_url'] ) ) : '' );
 		$avatar = isset( $_POST['rb_social_avatar'] ) ? esc_url_raw( wp_unslash( $_POST['rb_social_avatar'] ) ) : '';
 		if ( $avatar !== rb_social_meta( $comment_id, 'avatar' ) ) {
-			$avatar = rb_social_store_avatar( $avatar );
+			rb_social_set_avatar( $comment_id, $avatar );
 		}
-		update_comment_meta( $comment_id, '_rb_avatar', $avatar );
 	}
 );
 
@@ -536,17 +642,49 @@ add_action(
  * Front end: how social replies and pingbacks render in the comment template
  * ---------------------------------------------------------------------- */
 
+// A few neutral styles, loaded only where a Comments block renders. Every rule
+// is wrapped in :where(), so any theme style takes priority.
+add_action(
+	'init',
+	function () {
+		wp_enqueue_block_style(
+			'core/comments',
+			array(
+				'handle' => 'rb-social-replies',
+				'src'    => plugins_url( 'assets/front.css', RB_SOCIAL_FILE ),
+				'path'   => plugin_dir_path( RB_SOCIAL_FILE ) . 'assets/front.css',
+				'ver'    => RB_SOCIAL_VERSION,
+			)
+		);
+	}
+);
+
 /**
- * Is a link on this blog? Also matches the site's old *.wpcomstaging.com
- * address, which some early self-pingbacks still point to.
+ * Is a link on this blog? Matches the site's own address; add old addresses
+ * (a staging copy, a previous domain) with the rb_social_own_hosts filter so
+ * pingbacks from them count as "from this blog".
  */
 function rb_social_is_own_link( $url ) {
-	$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
-	$home = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+	$strip = function ( $host ) {
+		return preg_replace( '/^www\./', '', strtolower( (string) $host ) );
+	};
+	$host = $strip( wp_parse_url( $url, PHP_URL_HOST ) );
 	if ( '' === $host ) {
 		return false;
 	}
-	return preg_replace( '/^www\./', '', $host ) === preg_replace( '/^www\./', '', $home ) || (bool) preg_match( '/\.wpcomstaging\.com$/', $host );
+	$own = array( wp_parse_url( home_url(), PHP_URL_HOST ), wp_parse_url( site_url(), PHP_URL_HOST ) );
+	$own = array_map( $strip, (array) apply_filters( 'rb_social_own_hosts', $own ) );
+	return in_array( $host, $own, true );
+}
+
+/**
+ * Image for "from this blog" cards: the site icon, or a neutral tile.
+ * Filter with rb_social_self_avatar.
+ */
+function rb_social_self_avatar() {
+	$icon = get_site_icon_url( 112 );
+	$url  = $icon ? $icon : plugins_url( 'assets/avatars/self.svg', RB_SOCIAL_FILE ) . '?ver=' . RB_SOCIAL_VERSION;
+	return (string) apply_filters( 'rb_social_self_avatar', $url );
 }
 
 /**
@@ -575,7 +713,8 @@ function rb_social_card( $comment ) {
 			'modifier' => $platform,
 			'name'     => $comment->comment_author,
 			'sub'      => '' !== $handle ? '@' . $handle : '',
-			'via'      => 'via ' . $label,
+			/* translators: %s: network name, e.g. x */
+			'via'      => sprintf( __( 'via %s', 'rb-social-replies' ), $label ),
 			'source'   => rb_social_meta( $comment, 'source_url' ),
 			/* translators: %s: network name, e.g. x */
 			'view'     => sprintf( __( 'view on %s →', 'rb-social-replies' ), $label ),
@@ -588,7 +727,7 @@ function rb_social_card( $comment ) {
 		$source = $comment->comment_author_url;
 		$name   = html_entity_decode( $comment->comment_author, ENT_QUOTES, 'UTF-8' );
 		if ( rb_social_is_own_link( $source ) ) {
-			// Old staging links: point them at the live site.
+			// Links from an old address: point them at the current site.
 			$parts = wp_parse_url( $source );
 			$path  = ( isset( $parts['path'] ) ? $parts['path'] : '/' ) . ( isset( $parts['query'] ) ? '?' . $parts['query'] : '' );
 			$site  = html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES, 'UTF-8' );
@@ -601,7 +740,7 @@ function rb_social_card( $comment ) {
 				'via'      => __( 'from this blog', 'rb-social-replies' ),
 				'source'   => home_url( $path ),
 				'view'     => __( 'read the post →', 'rb-social-replies' ),
-				'avatar'   => $base . 'self.svg' . $ver,
+				'avatar'   => rb_social_self_avatar(),
 				'counts'   => false,
 			);
 		}
@@ -640,8 +779,8 @@ add_filter(
 	3
 );
 
-// Their own photo when we have one (Threads); otherwise a dark tile: the
-// network's logo, ↗ for other websites, r. for this blog.
+// Their own photo when we have one (Threads); otherwise a tile: the network's
+// logo, ↗ for other websites, the site icon for this blog.
 add_filter(
 	'pre_get_avatar_data',
 	function ( $args, $id_or_email ) {
