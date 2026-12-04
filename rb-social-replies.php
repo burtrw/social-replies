@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       RB Social Replies
  * Description:       Show posts and replies from X, Threads and other networks that link to a blog post as labeled comments that link back to the original.
- * Version:           0.2.1
+ * Version:           0.2.2
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Ronnie Burt
@@ -21,7 +21,7 @@
 defined( 'ABSPATH' ) || exit;
 
 const RB_SOCIAL_TYPE    = 'social';
-const RB_SOCIAL_VERSION = '0.2.1';
+const RB_SOCIAL_VERSION = '0.2.2';
 
 // Abilities for agents and connectors (WordPress 6.9+).
 if ( function_exists( 'wp_register_ability' ) ) {
@@ -109,7 +109,10 @@ function rb_social_fetch( $url ) {
 				$data['name'] = isset( $json['author_name'] ) ? $json['author_name'] : '';
 				if ( preg_match( '#<p[^>]*>(.*?)</p>#s', $html, $m ) ) {
 					$text         = preg_replace( '#<br\s*/?>#i', "\n", $m[1] );
-					$data['text'] = trim( html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES, 'UTF-8' ) );
+					$text = trim( html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES, 'UTF-8' ) );
+					// X ends posts with shortened links (usually back to the blog post
+					// itself) and pic.twitter.com image links; drop them from the end.
+					$data['text'] = trim( preg_replace( '#(?:\s*(?:https?://t\.co/\S+|pic\.(?:twitter|x)\.com/\S+))+\s*$#u', '', $text ) );
 				}
 				if ( preg_match( '#\(@([A-Za-z0-9_]+)\)#', $html, $m ) ) {
 					$data['handle'] = $m[1];
