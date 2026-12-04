@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       RB Social Replies
  * Description:       Show posts and replies from X, Threads and other networks that link to a blog post as labeled comments that link back to the original.
- * Version:           0.2.2
+ * Version:           0.3.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Ronnie Burt
@@ -21,7 +21,7 @@
 defined( 'ABSPATH' ) || exit;
 
 const RB_SOCIAL_TYPE    = 'social';
-const RB_SOCIAL_VERSION = '0.2.2';
+const RB_SOCIAL_VERSION = '0.3.0';
 
 // Abilities for agents and connectors (WordPress 6.9+).
 if ( function_exists( 'wp_register_ability' ) ) {
@@ -495,16 +495,104 @@ add_action(
 );
 
 /* -------------------------------------------------------------------------
- * Front end: how social replies render in the comment template
+ * Front end: how social replies and pingbacks render in the comment template
  * ---------------------------------------------------------------------- */
+
+/**
+ * Is a link on this blog? Also matches the site's old *.wpcomstaging.com
+ * address, which some early self-pingbacks still point to.
+ */
+function rb_social_is_own_link( $url ) {
+	$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+	$home = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+	if ( '' === $host ) {
+		return false;
+	}
+	return preg_replace( '/^www\./', '', $host ) === preg_replace( '/^www\./', '', $home ) || (bool) preg_match( '/\.wpcomstaging\.com$/', $host );
+}
+
+/**
+ * How to show a comment that came from somewhere else, or null for a regular
+ * comment. kind is "social" (added by this plugin), "web" (a pingback or
+ * trackback from another site) or "self" (one of this blog's posts linking here).
+ */
+function rb_social_card( $comment ) {
+	$comment = get_comment( $comment );
+	if ( ! $comment ) {
+		return null;
+	}
+	$base = plugin_dir_url( __FILE__ ) . 'assets/avatars/';
+	$ver  = '?ver=' . RB_SOCIAL_VERSION;
+
+	if ( RB_SOCIAL_TYPE === $comment->comment_type ) {
+		$platform = rb_social_meta( $comment, 'platform' );
+		if ( ! array_key_exists( $platform, rb_social_platforms() ) ) {
+			$platform = 'other';
+		}
+		$label  = strtolower( rb_social_platform_label( $platform ) );
+		$handle = rb_social_meta( $comment, 'handle' );
+		$avatar = rb_social_meta( $comment, 'avatar' );
+		return array(
+			'kind'     => 'social',
+			'modifier' => $platform,
+			'name'     => $comment->comment_author,
+			'sub'      => '' !== $handle ? '@' . $handle : '',
+			'via'      => 'via ' . $label,
+			'source'   => rb_social_meta( $comment, 'source_url' ),
+			/* translators: %s: network name, e.g. x */
+			'view'     => sprintf( __( 'view on %s →', 'rb-social-replies' ), $label ),
+			'avatar'   => '' !== $avatar ? $avatar : $base . $platform . '.svg' . $ver,
+			'counts'   => true,
+		);
+	}
+
+	if ( in_array( $comment->comment_type, array( 'pingback', 'trackback' ), true ) ) {
+		$source = $comment->comment_author_url;
+		$name   = html_entity_decode( $comment->comment_author, ENT_QUOTES, 'UTF-8' );
+		if ( rb_social_is_own_link( $source ) ) {
+			// Old staging links: point them at the live site.
+			$parts = wp_parse_url( $source );
+			$path  = ( isset( $parts['path'] ) ? $parts['path'] : '/' ) . ( isset( $parts['query'] ) ? '?' . $parts['query'] : '' );
+			$site  = html_entity_decode( get_bloginfo( 'name' ), ENT_QUOTES, 'UTF-8' );
+			$name  = preg_replace( '/\s+[–—-]\s+' . preg_quote( $site, '/' ) . '$/u', '', $name );
+			return array(
+				'kind'     => 'self',
+				'modifier' => 'self',
+				'name'     => $name,
+				'sub'      => '',
+				'via'      => __( 'from this blog', 'rb-social-replies' ),
+				'source'   => home_url( $path ),
+				'view'     => __( 'read the post →', 'rb-social-replies' ),
+				'avatar'   => $base . 'self.svg' . $ver,
+				'counts'   => false,
+			);
+		}
+		$domain = preg_replace( '/^www\./', '', strtolower( (string) wp_parse_url( $source, PHP_URL_HOST ) ) );
+		return array(
+			'kind'     => 'web',
+			'modifier' => 'web',
+			'name'     => $name,
+			'sub'      => $domain,
+			'via'      => __( 'linked here', 'rb-social-replies' ),
+			'source'   => $source,
+			/* translators: %s: domain of the linking site */
+			'view'     => '' !== $domain ? sprintf( __( 'read on %s →', 'rb-social-replies' ), $domain ) : __( 'read it →', 'rb-social-replies' ),
+			'avatar'   => $base . 'other.svg' . $ver,
+			'counts'   => true,
+		);
+	}
+
+	return null;
+}
 
 add_filter(
 	'comment_class',
 	function ( $classes, $css_class, $comment_id ) {
-		if ( rb_social_is_social( $comment_id ) ) {
+		$card = rb_social_card( $comment_id );
+		if ( $card ) {
 			$classes[] = 'rb-social';
-			$classes[] = 'rb-social--' . sanitize_html_class( rb_social_meta( $comment_id, 'platform' ) );
-			if ( '' === trim( get_comment( $comment_id )->comment_content ) ) {
+			$classes[] = 'rb-social--' . sanitize_html_class( $card['modifier'] );
+			if ( 'social' === $card['kind'] && '' === trim( get_comment( $comment_id )->comment_content ) ) {
 				$classes[] = 'rb-social--share';
 			}
 		}
@@ -514,22 +602,17 @@ add_filter(
 	3
 );
 
-// Their own photo when we have one (Threads); otherwise the network's logo on
-// a dark tile (X never shares profile photos publicly).
+// Their own photo when we have one (Threads); otherwise a dark tile: the
+// network's logo, ↗ for other websites, r. for this blog.
 add_filter(
 	'pre_get_avatar_data',
 	function ( $args, $id_or_email ) {
-		if ( $id_or_email instanceof WP_Comment && RB_SOCIAL_TYPE === $id_or_email->comment_type ) {
-			$avatar = rb_social_meta( $id_or_email, 'avatar' );
-			if ( '' === $avatar ) {
-				$platform = rb_social_meta( $id_or_email, 'platform' );
-				if ( ! array_key_exists( $platform, rb_social_platforms() ) ) {
-					$platform = 'other';
-				}
-				$avatar = plugin_dir_url( __FILE__ ) . 'assets/avatars/' . $platform . '.svg?ver=' . RB_SOCIAL_VERSION;
+		if ( $id_or_email instanceof WP_Comment ) {
+			$card = rb_social_card( $id_or_email );
+			if ( $card ) {
+				$args['url']          = $card['avatar'];
+				$args['found_avatar'] = true;
 			}
-			$args['url']          = $avatar;
-			$args['found_avatar'] = true;
 		}
 		return $args;
 	},
@@ -537,57 +620,73 @@ add_filter(
 	2
 );
 
-// Let avatars show for the social comment type (WordPress allows "comment" only by default).
+// WordPress only shows avatars for regular comments unless told otherwise.
 add_filter(
 	'get_avatar_comment_types',
 	function ( $types ) {
-		$types[] = RB_SOCIAL_TYPE;
-		return $types;
+		return array_unique( array_merge( $types, array( RB_SOCIAL_TYPE, 'pingback', 'trackback' ) ) );
 	}
 );
 
-function rb_social_block_comment( $instance ) {
+/**
+ * The card for the comment a comment-template block is rendering, if any.
+ */
+function rb_social_block_card( $instance ) {
 	if ( ! $instance instanceof WP_Block || empty( $instance->context['commentId'] ) ) {
 		return null;
 	}
-	$comment = get_comment( $instance->context['commentId'] );
-	return ( $comment && RB_SOCIAL_TYPE === $comment->comment_type ) ? $comment : null;
+	$card = rb_social_card( $instance->context['commentId'] );
+	if ( $card ) {
+		$card['comment'] = get_comment( $instance->context['commentId'] );
+	}
+	return $card;
 }
 
-// Name, then @handle.
+function rb_social_insert_before_close( $html, $insert ) {
+	$pos = strrpos( $html, '</div>' );
+	return false === $pos ? $html . $insert : substr( $html, 0, $pos ) . $insert . substr( $html, $pos );
+}
+
+// Name (linked to their profile or page), then @handle or domain.
 add_filter(
 	'render_block_core/comment-author-name',
 	function ( $content, $block, $instance ) {
-		$comment = rb_social_block_comment( $instance );
-		if ( ! $comment ) {
+		$card = rb_social_block_card( $instance );
+		if ( ! $card ) {
 			return $content;
 		}
-		$handle = rb_social_meta( $comment, 'handle' );
-		if ( '' === $handle || false === strrpos( $content, '</div>' ) ) {
+		if ( 'social' !== $card['kind'] ) {
+			$link    = '' !== $card['source'] ? sprintf( '<a rel="nofollow noopener ugc" target="_blank" href="%1$s">%2$s</a>', esc_url( $card['source'] ), esc_html( $card['name'] ) ) : esc_html( $card['name'] );
+			$content = preg_replace_callback(
+				'#(<div[^>]*>).*(</div>)\s*$#s',
+				function ( $m ) use ( $link ) {
+					return $m[1] . $link . $m[2];
+				},
+				$content,
+				1
+			);
+		}
+		if ( '' === $card['sub'] ) {
 			return $content;
 		}
-		$pos = strrpos( $content, '</div>' );
-		return substr( $content, 0, $pos ) . ' <span class="rb-social__handle">@' . esc_html( $handle ) . '</span>' . substr( $content, $pos );
+		return rb_social_insert_before_close( $content, ' <span class="rb-social__handle">' . esc_html( $card['sub'] ) . '</span>' );
 	},
 	10,
 	3
 );
 
-// Date links to the original post and says where it was posted.
+// Date links to the original and says where it came from.
 add_filter(
 	'render_block_core/comment-date',
 	function ( $content, $block, $instance ) {
-		$comment = rb_social_block_comment( $instance );
-		if ( ! $comment ) {
+		$card = rb_social_block_card( $instance );
+		if ( ! $card ) {
 			return $content;
 		}
-		$source = rb_social_meta( $comment, 'source_url' );
-		if ( '' !== $source ) {
-			$content = preg_replace( '#<a href="[^"]*"#', '<a href="' . esc_url( $source ) . '" target="_blank" rel="nofollow noopener ugc"', $content, 1 );
+		if ( '' !== $card['source'] ) {
+			$content = preg_replace( '#<a href="[^"]*"#', '<a href="' . esc_url( $card['source'] ) . '" target="_blank" rel="nofollow noopener ugc"', $content, 1 );
 		}
-		$label = ' <span class="rb-social__via">· via ' . esc_html( strtolower( rb_social_platform_label( rb_social_meta( $comment, 'platform' ) ) ) ) . '</span>';
-		$pos   = strrpos( $content, '</div>' );
-		return false === $pos ? $content : substr( $content, 0, $pos ) . $label . substr( $content, $pos );
+		return rb_social_insert_before_close( $content, ' <span class="rb-social__via">· ' . esc_html( $card['via'] ) . '</span>' );
 	},
 	10,
 	3
@@ -597,41 +696,38 @@ add_filter(
 add_filter(
 	'render_block_core/comment-content',
 	function ( $content, $block, $instance ) {
-		$comment = rb_social_block_comment( $instance );
-		if ( ! $comment ) {
+		$card = rb_social_block_card( $instance );
+		if ( ! $card ) {
 			return $content;
 		}
-		$platform = rb_social_platform_label( rb_social_meta( $comment, 'platform' ) );
-		$source   = rb_social_meta( $comment, 'source_url' );
-		$view     = '' === $source ? '' : sprintf(
+		$view = '' === $card['source'] ? '' : sprintf(
 			'<p class="rb-social__view"><a href="%1$s" target="_blank" rel="nofollow noopener ugc">%2$s</a></p>',
-			esc_url( $source ),
-			/* translators: %s: network name, e.g. X */
-			esc_html( sprintf( __( 'view on %s →', 'rb-social-replies' ), strtolower( $platform ) ) )
+			esc_url( $card['source'] ),
+			esc_html( $card['view'] )
 		);
-		if ( '' === trim( $comment->comment_content ) ) {
+		if ( 'social' === $card['kind'] && '' === trim( $card['comment']->comment_content ) ) {
+			$platform = rb_social_platform_label( $card['modifier'] );
 			/* translators: %s: network name, e.g. X */
 			$shared = '<p>' . esc_html( sprintf( __( 'Shared this on %s.', 'rb-social-replies' ), $platform ) ) . '</p>';
 			return '<div class="wp-block-comment-content rb-social__share">' . $shared . $view . '</div>';
 		}
-		$pos = strrpos( $content, '</div>' );
-		return false === $pos ? $content . $view : substr( $content, 0, $pos ) . $view . substr( $content, $pos );
+		return rb_social_insert_before_close( $content, $view );
 	},
 	10,
 	3
 );
 
-// Replies to these happen on the original network, not here.
+// Replies to these happen where they were posted, not here.
 add_filter(
 	'render_block_core/comment-reply-link',
 	function ( $content, $block, $instance ) {
-		return rb_social_block_comment( $instance ) ? '' : $content;
+		return rb_social_block_card( $instance ) ? '' : $content;
 	},
 	10,
 	3
 );
 
-// "// 2 comments · 4 replies elsewhere" under the comments title.
+// "// 2 comments · 4 mentions elsewhere" under the comments title.
 add_filter(
 	'render_block_core/comments-title',
 	function ( $content, $block, $instance ) {
@@ -639,15 +735,20 @@ add_filter(
 		if ( ! $post_id ) {
 			return $content;
 		}
-		$social = (int) get_comments(
+		$elsewhere = 0;
+		foreach ( get_comments(
 			array(
 				'post_id' => $post_id,
-				'type'    => RB_SOCIAL_TYPE,
+				'type'    => array( RB_SOCIAL_TYPE, 'pingback', 'trackback' ),
 				'status'  => 'approve',
-				'count'   => true,
 			)
-		);
-		if ( ! $social ) {
+		) as $comment ) {
+			$card = rb_social_card( $comment );
+			if ( $card && $card['counts'] ) {
+				++$elsewhere;
+			}
+		}
+		if ( ! $elsewhere ) {
 			return $content;
 		}
 		$local = (int) get_comments(
@@ -663,8 +764,8 @@ add_filter(
 			/* translators: %d: number of comments left on this site */
 			$parts[] = sprintf( _n( '%d comment', '%d comments', $local, 'rb-social-replies' ), $local );
 		}
-		/* translators: %d: number of posts on other networks */
-		$parts[] = sprintf( _n( '%d reply elsewhere', '%d replies elsewhere', $social, 'rb-social-replies' ), $social );
+		/* translators: %d: number of social posts and links from other sites */
+		$parts[] = sprintf( _n( '%d mention elsewhere', '%d mentions elsewhere', $elsewhere, 'rb-social-replies' ), $elsewhere );
 		return $content . '<p class="rb-social-summary">// ' . esc_html( implode( ' · ', $parts ) ) . '</p>';
 	},
 	10,
