@@ -1,4 +1,4 @@
-# RB Social Replies
+# Social Replies
 
 Show the conversation that happens *elsewhere* right on your WordPress posts.
 
@@ -33,7 +33,7 @@ Built for **block themes**. It works with the core Comments block and takes its 
 
 ## Install
 
-Download the latest release zip (or clone this repo into `wp-content/plugins/rb-social-replies`), then activate **RB Social Replies** under **Plugins**.
+Download the latest release zip (or clone this repo into `wp-content/plugins/social-replies`), then activate **Social Replies** under **Plugins**.
 
 ## Adding a reply
 
@@ -51,16 +51,16 @@ The plugin registers abilities with the WordPress Abilities API, so AI agents an
 
 | Ability | What it does |
 |---|---|
-| `rb-social/fetch-link` | Preview what a link fills in. Saves nothing. |
-| `rb-social/list-replies` | List the social replies on a post (by `post_id` or `post_url`), with their `parent`. |
-| `rb-social/add-reply` | Add a reply from a link. Details are fetched, and anything you pass overrides them. Optional `parent` nests it. Refuses duplicates. |
-| `rb-social/update-reply` | Change any field, or move it with `parent` (0 = top level). Prevents loops. |
-| `rb-social/remove-reply` | Move it to the trash. Anything nested under it moves up a level so it stays visible. |
+| `social-replies/fetch-link` | Preview what a link fills in. Saves nothing. |
+| `social-replies/list-replies` | List the social replies on a post (by `post_id` or `post_url`), with their `parent`. |
+| `social-replies/add-reply` | Add a reply from a link. Details are fetched, and anything you pass overrides them. Optional `parent` nests it. Refuses duplicates. |
+| `social-replies/update-reply` | Change any field, or move it with `parent` (0 = top level). Prevents loops. |
+| `social-replies/remove-reply` | Move it to the trash. Anything nested under it moves up a level so it stays visible. |
 
 All of them require a user who can moderate comments and edit the post. Each is also available over REST at:
 
 ```
-POST /wp-json/wp-abilities/v1/abilities/rb-social/<name>/run
+POST /wp-json/wp-abilities/v1/abilities/social-replies/<name>/run
 ```
 
 Use an application password from your WordPress profile to authenticate.
@@ -71,30 +71,30 @@ The cards are your theme's own comment blocks, so they already match your theme.
 
 | Class | What |
 |---|---|
-| `li.rb-social` | every card from elsewhere |
-| `li.rb-social--x`, `--threads`, `--bluesky`, `--mastodon`, `--linkedin`, `--other` | social replies, by network |
-| `li.rb-social--web` | pingbacks from other sites |
-| `li.rb-social--self` | pingbacks from your own site |
-| `li.rb-social--share` | a share with no text |
-| `.rb-social__handle` | @handle or domain after the name |
-| `.rb-social__via` | "· via x" after the date |
-| `.rb-social__view` | the "view on x →" line |
-| `.rb-social-summary` | the summary line under the comments title |
+| `li.social-reply` | every card from elsewhere |
+| `li.social-reply--x`, `--threads`, `--bluesky`, `--mastodon`, `--linkedin`, `--other` | social replies, by network |
+| `li.social-reply--web` | pingbacks from other sites |
+| `li.social-reply--self` | pingbacks from your own site |
+| `li.social-reply--share` | a share with no text |
+| `.social-reply__handle` | @handle or domain after the name |
+| `.social-reply__via` | "· via x" after the date |
+| `.social-reply__view` | the "view on x →" line |
+| `.social-replies-summary` | the summary line under the comments title |
 
 ## Filters
 
 ```php
 // Let other post types have social replies (default: posts only).
-add_filter( 'rb_social_post_types', fn( $types ) => array_merge( $types, [ 'page' ] ) );
+add_filter( 'social_replies_post_types', fn( $types ) => array_merge( $types, [ 'page' ] ) );
 
 // Count pingbacks from an old address (staging copy, previous domain) as this blog.
-add_filter( 'rb_social_own_hosts', function ( $hosts ) {
+add_filter( 'social_replies_own_hosts', function ( $hosts ) {
 	$hosts[] = 'old-name.example.com';
 	return $hosts;
 } );
 
 // Image for "from this blog" cards (default: the site icon, or a neutral tile).
-add_filter( 'rb_social_self_avatar', fn() => get_theme_file_uri( 'assets/images/me.svg' ) );
+add_filter( 'social_replies_self_avatar', fn() => get_theme_file_uri( 'assets/images/me.svg' ) );
 ```
 
 ## Good manners

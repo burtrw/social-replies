@@ -6,7 +6,7 @@
 
 defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 
-if ( get_option( 'rb_social_delete_on_uninstall' ) ) {
+if ( get_option( 'social_replies_delete_on_uninstall' ) ) {
 	// Social replies (all statuses), with their comment meta.
 	$rb_ids = get_comments(
 		array(
@@ -23,7 +23,7 @@ if ( get_option( 'rb_social_delete_on_uninstall' ) ) {
 		array(
 			'post_type'      => 'attachment',
 			'post_status'    => 'any',
-			'meta_key'       => '_rb_social_photo', // phpcs:ignore WordPress.DB.SlowDBQuery
+			'meta_key'       => '_social_reply_photo', // phpcs:ignore WordPress.DB.SlowDBQuery
 			'fields'         => 'ids',
 			'posts_per_page' => -1,
 		)
@@ -33,4 +33,5 @@ if ( get_option( 'rb_social_delete_on_uninstall' ) ) {
 	}
 }
 
-delete_option( 'rb_social_delete_on_uninstall' );
+delete_option( 'social_replies_delete_on_uninstall' );
+delete_option( 'social_replies_schema' );

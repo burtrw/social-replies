@@ -1,14 +1,14 @@
 ( function () {
 	'use strict';
 
-	var box = document.querySelector( '.rb-social-admin' );
-	if ( ! box || ! window.rbSocial ) {
+	var box = document.querySelector( '.social-replies-admin' );
+	if ( ! box || ! window.socialReplies ) {
 		return;
 	}
 
-	var i18n = window.rbSocial.i18n;
-	var status = box.querySelector( '.rb-social-admin__status' );
-	var current = box.querySelector( '.rb-social-admin__current' );
+	var i18n = window.socialReplies.i18n;
+	var status = box.querySelector( '.social-replies-admin__status' );
+	var current = box.querySelector( '.social-replies-admin__current' );
 
 	function field( name ) {
 		return box.querySelector( '[data-field="' + name + '"]' );
@@ -26,7 +26,7 @@
 		Object.keys( data ).forEach( function ( key ) {
 			body.append( key, data[ key ] );
 		} );
-		return fetch( window.rbSocial.ajaxUrl, { method: 'POST', credentials: 'same-origin', body: body } ).then( function ( r ) {
+		return fetch( window.socialReplies.ajaxUrl, { method: 'POST', credentials: 'same-origin', body: body } ).then( function ( r ) {
 			return r.json();
 		} );
 	}
@@ -39,14 +39,14 @@
 		} );
 	}
 
-	box.querySelector( '.rb-social-admin__fetch' ).addEventListener( 'click', function () {
+	box.querySelector( '.social-replies-admin__fetch' ).addEventListener( 'click', function () {
 		var url = field( 'url' ).value.trim();
 		if ( ! url ) {
 			field( 'url' ).focus();
 			return;
 		}
 		say( i18n.fetching );
-		post( 'rb_social_fetch', { url: url } )
+		post( 'social_replies_fetch', { url: url } )
 			.then( function ( res ) {
 				if ( ! res.success ) {
 					say( ( res.data && res.data.message ) || i18n.nothing );
@@ -60,7 +60,7 @@
 			} );
 	} );
 
-	box.querySelector( '.rb-social-admin__add' ).addEventListener( 'click', function () {
+	box.querySelector( '.social-replies-admin__add' ).addEventListener( 'click', function () {
 		var data = {};
 		[ 'url', 'platform', 'name', 'handle', 'text', 'date', 'avatar' ].forEach( function ( key ) {
 			data[ key ] = field( key ).value;
@@ -70,7 +70,7 @@
 			return;
 		}
 		say( i18n.saving );
-		post( 'rb_social_add', data ).then( function ( res ) {
+		post( 'social_replies_add', data ).then( function ( res ) {
 			if ( ! res.success ) {
 				say( res.data && res.data.message );
 				return;
@@ -86,11 +86,11 @@
 	} );
 
 	current.addEventListener( 'click', function ( e ) {
-		var button = e.target.closest( '.rb-social-admin__remove' );
+		var button = e.target.closest( '.social-replies-admin__remove' );
 		if ( ! button || ! window.confirm( i18n.confirm ) ) {
 			return;
 		}
-		post( 'rb_social_remove', { comment_id: button.dataset.id } ).then( function ( res ) {
+		post( 'social_replies_remove', { comment_id: button.dataset.id } ).then( function ( res ) {
 			if ( res.success ) {
 				current.innerHTML = res.data.list;
 			} else {

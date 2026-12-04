@@ -2,7 +2,7 @@
 /**
  * Abilities, so agents and connectors (MCP, the WordPress.com connector, REST
  * clients) can manage social replies. Each is also available over REST at
- * /wp-json/wp-abilities/v1/abilities/rb-social/<name>/run.
+ * /wp-json/wp-abilities/v1/abilities/social-replies/<name>/run.
  *
  * All of them need a user who can moderate comments and edit the post.
  */
@@ -12,7 +12,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Find a post from an ID or a link to it.
  */
-function rb_social_resolve_post( $input ) {
+function social_replies_resolve_post( $input ) {
 	$post_id = 0;
 	if ( ! empty( $input['post_id'] ) ) {
 		$post_id = (int) $input['post_id'];
@@ -20,65 +20,65 @@ function rb_social_resolve_post( $input ) {
 		$post_id = url_to_postid( esc_url_raw( $input['post_url'] ) );
 	}
 	$post = $post_id ? get_post( $post_id ) : null;
-	return ( $post && in_array( $post->post_type, rb_social_post_types(), true ) ) ? $post : null;
+	return ( $post && in_array( $post->post_type, social_replies_post_types(), true ) ) ? $post : null;
 }
 
-function rb_social_reply_data( $comment ) {
+function social_replies_reply_data( $comment ) {
 	return array(
 		'id'         => (int) $comment->comment_ID,
 		'post_id'    => (int) $comment->comment_post_ID,
 		'parent'     => (int) $comment->comment_parent,
 		'parent_author' => $comment->comment_parent ? get_comment_author( $comment->comment_parent ) : '',
-		'platform'   => rb_social_meta( $comment, 'platform' ),
-		'source_url' => rb_social_meta( $comment, 'source_url' ),
+		'platform'   => social_replies_meta( $comment, 'platform' ),
+		'source_url' => social_replies_meta( $comment, 'source_url' ),
 		'name'       => $comment->comment_author,
-		'handle'     => rb_social_meta( $comment, 'handle' ),
+		'handle'     => social_replies_meta( $comment, 'handle' ),
 		'text'       => $comment->comment_content,
 		'date'       => mysql_to_rfc3339( $comment->comment_date ),
-		'avatar'     => rb_social_meta( $comment, 'avatar' ),
+		'avatar'     => social_replies_meta( $comment, 'avatar' ),
 		'status'     => '1' === (string) $comment->comment_approved ? 'approved' : ( 'trash' === $comment->comment_approved ? 'trash' : 'pending' ),
 		'link'       => get_comment_link( $comment ),
 	);
 }
 
-function rb_social_can_manage( $input = array() ) {
+function social_replies_can_manage( $input = array() ) {
 	if ( ! current_user_can( 'moderate_comments' ) ) {
 		return false;
 	}
-	$post = is_array( $input ) ? rb_social_resolve_post( $input ) : null;
+	$post = is_array( $input ) ? social_replies_resolve_post( $input ) : null;
 	return $post ? current_user_can( 'edit_post', $post->ID ) : true;
 }
 
-function rb_social_schema_reply() {
+function social_replies_schema_reply() {
 	return array(
 		'type'       => 'object',
 		'properties' => array(
-			'id'         => array( 'type' => 'integer', 'description' => __( 'Comment ID of the reply.', 'rb-social-replies' ) ),
+			'id'         => array( 'type' => 'integer', 'description' => __( 'Comment ID of the reply.', 'social-replies' ) ),
 			'post_id'    => array( 'type' => 'integer' ),
-			'parent'     => array( 'type' => 'integer', 'description' => __( 'Comment ID this reply is nested under; 0 when it is top level.', 'rb-social-replies' ) ),
-			'parent_author' => array( 'type' => 'string', 'description' => __( 'Name on the parent comment, if any.', 'rb-social-replies' ) ),
+			'parent'     => array( 'type' => 'integer', 'description' => __( 'Comment ID this reply is nested under; 0 when it is top level.', 'social-replies' ) ),
+			'parent_author' => array( 'type' => 'string', 'description' => __( 'Name on the parent comment, if any.', 'social-replies' ) ),
 			'platform'   => array( 'type' => 'string' ),
-			'source_url' => array( 'type' => 'string', 'description' => __( 'Link to the original social post.', 'rb-social-replies' ) ),
+			'source_url' => array( 'type' => 'string', 'description' => __( 'Link to the original social post.', 'social-replies' ) ),
 			'name'       => array( 'type' => 'string' ),
 			'handle'     => array( 'type' => 'string' ),
 			'text'       => array( 'type' => 'string' ),
-			'date'       => array( 'type' => 'string', 'description' => __( 'When it was posted (site time, RFC 3339).', 'rb-social-replies' ) ),
+			'date'       => array( 'type' => 'string', 'description' => __( 'When it was posted (site time, RFC 3339).', 'social-replies' ) ),
 			'avatar'     => array( 'type' => 'string' ),
 			'status'     => array( 'type' => 'string', 'enum' => array( 'approved', 'pending', 'trash' ) ),
-			'link'       => array( 'type' => 'string', 'description' => __( 'Where the reply shows on the blog post.', 'rb-social-replies' ) ),
+			'link'       => array( 'type' => 'string', 'description' => __( 'Where the reply shows on the blog post.', 'social-replies' ) ),
 		),
 	);
 }
 
-function rb_social_schema_post_ref() {
+function social_replies_schema_post_ref() {
 	return array(
 		'post_id'  => array(
 			'type'        => 'integer',
-			'description' => __( 'ID of the blog post. Give this or post_url.', 'rb-social-replies' ),
+			'description' => __( 'ID of the blog post. Give this or post_url.', 'social-replies' ),
 		),
 		'post_url' => array(
 			'type'        => 'string',
-			'description' => __( 'Link to the blog post on this site. Give this or post_id.', 'rb-social-replies' ),
+			'description' => __( 'Link to the blog post on this site. Give this or post_id.', 'social-replies' ),
 		),
 	);
 }
@@ -87,10 +87,10 @@ add_action(
 	'wp_abilities_api_categories_init',
 	function () {
 		wp_register_ability_category(
-			'rb-social',
+			'social-replies',
 			array(
-				'label'       => __( 'Social replies', 'rb-social-replies' ),
-				'description' => __( 'Posts and replies on X, Threads and other networks that link to a blog post, shown on the post as labeled comments.', 'rb-social-replies' ),
+				'label'       => __( 'Social replies', 'social-replies' ),
+				'description' => __( 'Posts and replies on X, Threads and other networks that link to a blog post, shown on the post as labeled comments.', 'social-replies' ),
 			)
 		);
 	}
@@ -99,20 +99,20 @@ add_action(
 add_action(
 	'wp_abilities_api_init',
 	function () {
-		$platforms = array_keys( rb_social_platforms() );
+		$platforms = array_keys( social_replies_platforms() );
 
 		wp_register_ability(
-			'rb-social/fetch-link',
+			'social-replies/fetch-link',
 			array(
-				'label'               => __( 'Preview a social post link', 'rb-social-replies' ),
-				'description'         => __( 'Read what a network publicly shares about a social post, without saving anything: platform, name, handle, text, date and photo. X gives name, handle, text and date. Threads gives name, handle, text and photo (no date). Other networks return only the platform and any handle in the link. Use before rb-social/add-reply to check details.', 'rb-social-replies' ),
-				'category'            => 'rb-social',
+				'label'               => __( 'Preview a social post link', 'social-replies' ),
+				'description'         => __( 'Read what a network publicly shares about a social post, without saving anything: platform, name, handle, text, date and photo. X gives name, handle, text and date. Threads gives name, handle, text and photo (no date). Other networks return only the platform and any handle in the link. Use before social-replies/add-reply to check details.', 'social-replies' ),
+				'category'            => 'social-replies',
 				'input_schema'        => array(
 					'type'                 => 'object',
 					'properties'           => array(
 						'url' => array(
 							'type'        => 'string',
-							'description' => __( 'Link to the post or reply, e.g. https://x.com/name/status/123', 'rb-social-replies' ),
+							'description' => __( 'Link to the post or reply, e.g. https://x.com/name/status/123', 'social-replies' ),
 						),
 					),
 					'required'             => array( 'url' ),
@@ -131,7 +131,7 @@ add_action(
 					),
 				),
 				'execute_callback'    => function ( $input ) {
-					return rb_social_fetch( esc_url_raw( $input['url'] ) );
+					return social_replies_fetch( esc_url_raw( $input['url'] ) );
 				},
 				'permission_callback' => function () {
 					return current_user_can( 'moderate_comments' );
@@ -148,14 +148,14 @@ add_action(
 		);
 
 		wp_register_ability(
-			'rb-social/list-replies',
+			'social-replies/list-replies',
 			array(
-				'label'               => __( 'List social replies on a post', 'rb-social-replies' ),
-				'description'         => __( 'List the social replies (from X, Threads, etc.) shown on a blog post, oldest first. Includes ones that are pending; add include_trash to see trashed ones too.', 'rb-social-replies' ),
-				'category'            => 'rb-social',
+				'label'               => __( 'List social replies on a post', 'social-replies' ),
+				'description'         => __( 'List the social replies (from X, Threads, etc.) shown on a blog post, oldest first. Includes ones that are pending; add include_trash to see trashed ones too.', 'social-replies' ),
+				'category'            => 'social-replies',
 				'input_schema'        => array(
 					'type'                 => 'object',
-					'properties'           => rb_social_schema_post_ref() + array(
+					'properties'           => social_replies_schema_post_ref() + array(
 						'include_trash' => array(
 							'type'    => 'boolean',
 							'default' => false,
@@ -170,14 +170,14 @@ add_action(
 						'title'   => array( 'type' => 'string' ),
 						'replies' => array(
 							'type'  => 'array',
-							'items' => rb_social_schema_reply(),
+							'items' => social_replies_schema_reply(),
 						),
 					),
 				),
 				'execute_callback'    => function ( $input ) {
-					$post = rb_social_resolve_post( $input );
+					$post = social_replies_resolve_post( $input );
 					if ( ! $post ) {
-						return new WP_Error( 'rb_social_no_post', __( 'No blog post found for that post_id or post_url.', 'rb-social-replies' ) );
+						return new WP_Error( 'social_replies_no_post', __( 'No blog post found for that post_id or post_url.', 'social-replies' ) );
 					}
 					$statuses = array( 'approve', 'hold' );
 					if ( ! empty( $input['include_trash'] ) ) {
@@ -188,11 +188,11 @@ add_action(
 						foreach ( get_comments(
 							array(
 								'post_id' => $post->ID,
-								'type'    => RB_SOCIAL_TYPE,
+								'type'    => SOCIAL_REPLIES_TYPE,
 								'status'  => $status,
 							)
 						) as $comment ) {
-							$replies[] = rb_social_reply_data( $comment );
+							$replies[] = social_replies_reply_data( $comment );
 						}
 					}
 					usort(
@@ -207,7 +207,7 @@ add_action(
 						'replies' => $replies,
 					);
 				},
-				'permission_callback' => 'rb_social_can_manage',
+				'permission_callback' => 'social_replies_can_manage',
 				'meta'                => array(
 					'show_in_rest' => true,
 					'annotations'  => array(
@@ -220,22 +220,22 @@ add_action(
 		);
 
 		wp_register_ability(
-			'rb-social/add-reply',
+			'social-replies/add-reply',
 			array(
-				'label'               => __( 'Add a social reply to a post', 'rb-social-replies' ),
-				'description'         => __( 'Show a post or reply from X, Threads or another network on a blog post, as a labeled comment that links to the original. It goes live right away. Details are fetched from the link (see rb-social/fetch-link); any field you pass replaces the fetched value. Leave text empty for a share with no comment. Give parent (a comment ID from this post, e.g. from rb-social/list-replies or the post\'s comments) to nest it as a reply to that comment; leave it out for top level. Refuses a link already added to the same post.', 'rb-social-replies' ),
-				'category'            => 'rb-social',
+				'label'               => __( 'Add a social reply to a post', 'social-replies' ),
+				'description'         => __( 'Show a post or reply from X, Threads or another network on a blog post, as a labeled comment that links to the original. It goes live right away. Details are fetched from the link (see social-replies/fetch-link); any field you pass replaces the fetched value. Leave text empty for a share with no comment. Give parent (a comment ID from this post, e.g. from social-replies/list-replies or the post\'s comments) to nest it as a reply to that comment; leave it out for top level. Refuses a link already added to the same post.', 'social-replies' ),
+				'category'            => 'social-replies',
 				'input_schema'        => array(
 					'type'                 => 'object',
-					'properties'           => rb_social_schema_post_ref() + array(
+					'properties'           => social_replies_schema_post_ref() + array(
 						'url'      => array(
 							'type'        => 'string',
-							'description' => __( 'Link to the social post or reply.', 'rb-social-replies' ),
+							'description' => __( 'Link to the social post or reply.', 'social-replies' ),
 						),
 						'parent'   => array(
 							'type'        => 'integer',
 							'minimum'     => 0,
-							'description' => __( 'Comment ID on the same post to nest this under. 0 or omitted: top level.', 'rb-social-replies' ),
+							'description' => __( 'Comment ID on the same post to nest this under. 0 or omitted: top level.', 'social-replies' ),
 						),
 						'platform' => array(
 							'type' => 'string',
@@ -244,53 +244,53 @@ add_action(
 						'name'     => array( 'type' => 'string' ),
 						'handle'   => array(
 							'type'        => 'string',
-							'description' => __( 'Without the @.', 'rb-social-replies' ),
+							'description' => __( 'Without the @.', 'social-replies' ),
 						),
 						'text'     => array( 'type' => 'string' ),
 						'date'     => array(
 							'type'        => 'string',
-							'description' => __( 'When it was posted, site time, e.g. 2026-12-03T14:30. Defaults to the fetched date, or now.', 'rb-social-replies' ),
+							'description' => __( 'When it was posted, site time, e.g. 2026-12-03T14:30. Defaults to the fetched date, or now.', 'social-replies' ),
 						),
 						'avatar'   => array(
 							'type'        => 'string',
-							'description' => __( 'Photo URL. A copy is saved on this site.', 'rb-social-replies' ),
+							'description' => __( 'Photo URL. A copy is saved on this site.', 'social-replies' ),
 						),
 					),
 					'required'             => array( 'url' ),
 					'additionalProperties' => false,
 				),
-				'output_schema'       => rb_social_schema_reply(),
+				'output_schema'       => social_replies_schema_reply(),
 				'execute_callback'    => function ( $input ) {
-					$post = rb_social_resolve_post( $input );
+					$post = social_replies_resolve_post( $input );
 					if ( ! $post ) {
-						return new WP_Error( 'rb_social_no_post', __( 'No blog post found for that post_id or post_url.', 'rb-social-replies' ) );
+						return new WP_Error( 'social_replies_no_post', __( 'No blog post found for that post_id or post_url.', 'social-replies' ) );
 					}
 					$url = esc_url_raw( $input['url'] );
 					foreach ( get_comments(
 						array(
 							'post_id'    => $post->ID,
-							'type'       => RB_SOCIAL_TYPE,
+							'type'       => SOCIAL_REPLIES_TYPE,
 							'status'     => 'all',
-							'meta_key'   => '_rb_source_url', // phpcs:ignore WordPress.DB.SlowDBQuery
+							'meta_key'   => '_social_reply_source_url', // phpcs:ignore WordPress.DB.SlowDBQuery
 							'meta_value' => $url, // phpcs:ignore WordPress.DB.SlowDBQuery
 						)
 					) as $existing ) {
-						return new WP_Error( 'rb_social_duplicate', sprintf( /* translators: %d: comment ID */ __( 'That link is already on this post as reply %d.', 'rb-social-replies' ), $existing->comment_ID ) );
+						return new WP_Error( 'social_replies_duplicate', sprintf( /* translators: %d: comment ID */ __( 'That link is already on this post as reply %d.', 'social-replies' ), $existing->comment_ID ) );
 					}
-					$fields           = rb_social_fetch( $url );
+					$fields           = social_replies_fetch( $url );
 					$fields['parent'] = isset( $input['parent'] ) ? (int) $input['parent'] : 0;
 					foreach ( array( 'platform', 'name', 'handle', 'text', 'date', 'avatar' ) as $key ) {
 						if ( isset( $input[ $key ] ) ) {
 							$fields[ $key ] = (string) $input[ $key ];
 						}
 					}
-					$comment_id = rb_social_add( $post->ID, $fields );
+					$comment_id = social_replies_add( $post->ID, $fields );
 					if ( is_wp_error( $comment_id ) ) {
 						return $comment_id;
 					}
-					return rb_social_reply_data( get_comment( $comment_id ) );
+					return social_replies_reply_data( get_comment( $comment_id ) );
 				},
-				'permission_callback' => 'rb_social_can_manage',
+				'permission_callback' => 'social_replies_can_manage',
 				'meta'                => array(
 					'show_in_rest' => true,
 					'annotations'  => array(
@@ -303,26 +303,26 @@ add_action(
 		);
 
 		wp_register_ability(
-			'rb-social/update-reply',
+			'social-replies/update-reply',
 			array(
-				'label'               => __( 'Update a social reply', 'rb-social-replies' ),
-				'description'         => __( 'Change a social reply already on a post. Only the fields you pass change. Use parent to move it: a comment ID on the same post nests it under that comment, 0 makes it top level. A reply cannot be nested under itself or under one of its own replies. Changing url does not re-fetch details; pass the fields you want.', 'rb-social-replies' ),
-				'category'            => 'rb-social',
+				'label'               => __( 'Update a social reply', 'social-replies' ),
+				'description'         => __( 'Change a social reply already on a post. Only the fields you pass change. Use parent to move it: a comment ID on the same post nests it under that comment, 0 makes it top level. A reply cannot be nested under itself or under one of its own replies. Changing url does not re-fetch details; pass the fields you want.', 'social-replies' ),
+				'category'            => 'social-replies',
 				'input_schema'        => array(
 					'type'                 => 'object',
 					'properties'           => array(
 						'id'       => array(
 							'type'        => 'integer',
-							'description' => __( 'Comment ID of the social reply, from rb-social/list-replies.', 'rb-social-replies' ),
+							'description' => __( 'Comment ID of the social reply, from social-replies/list-replies.', 'social-replies' ),
 						),
 						'parent'   => array(
 							'type'        => 'integer',
 							'minimum'     => 0,
-							'description' => __( 'Comment ID on the same post to nest it under; 0 for top level.', 'rb-social-replies' ),
+							'description' => __( 'Comment ID on the same post to nest it under; 0 for top level.', 'social-replies' ),
 						),
 						'url'      => array(
 							'type'        => 'string',
-							'description' => __( 'Link to the original social post.', 'rb-social-replies' ),
+							'description' => __( 'Link to the original social post.', 'social-replies' ),
 						),
 						'platform' => array(
 							'type' => 'string',
@@ -331,34 +331,34 @@ add_action(
 						'name'     => array( 'type' => 'string' ),
 						'handle'   => array(
 							'type'        => 'string',
-							'description' => __( 'Without the @.', 'rb-social-replies' ),
+							'description' => __( 'Without the @.', 'social-replies' ),
 						),
 						'text'     => array( 'type' => 'string' ),
 						'date'     => array(
 							'type'        => 'string',
-							'description' => __( 'When it was posted, site time, e.g. 2026-12-03T14:30.', 'rb-social-replies' ),
+							'description' => __( 'When it was posted, site time, e.g. 2026-12-03T14:30.', 'social-replies' ),
 						),
 						'avatar'   => array(
 							'type'        => 'string',
-							'description' => __( 'Photo URL; empty string to use the network logo. A copy is saved on this site.', 'rb-social-replies' ),
+							'description' => __( 'Photo URL; empty string to use the network logo. A copy is saved on this site.', 'social-replies' ),
 						),
 					),
 					'required'             => array( 'id' ),
 					'additionalProperties' => false,
 				),
-				'output_schema'       => rb_social_schema_reply(),
+				'output_schema'       => social_replies_schema_reply(),
 				'execute_callback'    => function ( $input ) {
 					$comment = get_comment( (int) $input['id'] );
-					if ( ! $comment || ! rb_social_is_social( $comment ) ) {
-						return new WP_Error( 'rb_social_not_found', __( 'No social reply with that ID.', 'rb-social-replies' ) );
+					if ( ! $comment || ! social_replies_is_social( $comment ) ) {
+						return new WP_Error( 'social_replies_not_found', __( 'No social reply with that ID.', 'social-replies' ) );
 					}
 					if ( ! current_user_can( 'edit_post', $comment->comment_post_ID ) ) {
-						return new WP_Error( 'rb_social_forbidden', __( 'You cannot edit that post.', 'rb-social-replies' ) );
+						return new WP_Error( 'social_replies_forbidden', __( 'You cannot edit that post.', 'social-replies' ) );
 					}
 
 					$update = array( 'comment_ID' => (int) $comment->comment_ID );
 					if ( isset( $input['parent'] ) ) {
-						$parent = rb_social_check_parent( $comment->comment_post_ID, $input['parent'], $comment->comment_ID );
+						$parent = social_replies_check_parent( $comment->comment_post_ID, $input['parent'], $comment->comment_ID );
 						if ( is_wp_error( $parent ) ) {
 							return $parent;
 						}
@@ -373,34 +373,34 @@ add_action(
 					if ( isset( $input['date'] ) ) {
 						$time = strtotime( $input['date'] );
 						if ( ! $time ) {
-							return new WP_Error( 'rb_social_date', __( 'Could not read that date.', 'rb-social-replies' ) );
+							return new WP_Error( 'social_replies_date', __( 'Could not read that date.', 'social-replies' ) );
 						}
 						$update['comment_date']     = gmdate( 'Y-m-d H:i:s', $time );
 						$update['comment_date_gmt'] = get_gmt_from_date( $update['comment_date'] );
 					}
 
-					$platform = rb_social_meta( $comment, 'platform' );
-					$handle   = rb_social_meta( $comment, 'handle' );
-					if ( isset( $input['platform'] ) && array_key_exists( $input['platform'], rb_social_platforms() ) ) {
+					$platform = social_replies_meta( $comment, 'platform' );
+					$handle   = social_replies_meta( $comment, 'handle' );
+					if ( isset( $input['platform'] ) && array_key_exists( $input['platform'], social_replies_platforms() ) ) {
 						$platform = $input['platform'];
-						update_comment_meta( $comment->comment_ID, '_rb_platform', $platform );
+						update_comment_meta( $comment->comment_ID, '_social_reply_platform', $platform );
 					}
 					if ( isset( $input['handle'] ) ) {
 						$handle = ltrim( sanitize_text_field( $input['handle'] ), '@' );
-						update_comment_meta( $comment->comment_ID, '_rb_handle', $handle );
+						update_comment_meta( $comment->comment_ID, '_social_reply_handle', $handle );
 					}
 					if ( isset( $input['platform'] ) || isset( $input['handle'] ) ) {
-						$update['comment_author_url'] = rb_social_profile_url( $platform, $handle );
+						$update['comment_author_url'] = social_replies_profile_url( $platform, $handle );
 					}
 					if ( isset( $input['url'] ) ) {
 						$url = esc_url_raw( $input['url'] );
 						if ( '' === $url ) {
-							return new WP_Error( 'rb_social_url', __( 'That link is not valid.', 'rb-social-replies' ) );
+							return new WP_Error( 'social_replies_url', __( 'That link is not valid.', 'social-replies' ) );
 						}
-						update_comment_meta( $comment->comment_ID, '_rb_source_url', $url );
+						update_comment_meta( $comment->comment_ID, '_social_reply_source_url', $url );
 					}
 					if ( isset( $input['avatar'] ) ) {
-						rb_social_set_avatar( $comment->comment_ID, esc_url_raw( $input['avatar'] ) );
+						social_replies_set_avatar( $comment->comment_ID, esc_url_raw( $input['avatar'] ) );
 					}
 
 					if ( count( $update ) > 1 ) {
@@ -410,7 +410,7 @@ add_action(
 						}
 					}
 					clean_comment_cache( $comment->comment_ID );
-					return rb_social_reply_data( get_comment( $comment->comment_ID ) );
+					return social_replies_reply_data( get_comment( $comment->comment_ID ) );
 				},
 				'permission_callback' => function () {
 					return current_user_can( 'moderate_comments' );
@@ -427,30 +427,30 @@ add_action(
 		);
 
 		wp_register_ability(
-			'rb-social/remove-reply',
+			'social-replies/remove-reply',
 			array(
-				'label'               => __( 'Remove a social reply', 'rb-social-replies' ),
-				'description'         => __( 'Move a social reply to the trash, taking it off the blog post. It can be restored from Comments > Trash. Comments nested under it move up to its parent so they stay visible (restoring it does not re-nest them). Only works on social replies, never regular comments.', 'rb-social-replies' ),
-				'category'            => 'rb-social',
+				'label'               => __( 'Remove a social reply', 'social-replies' ),
+				'description'         => __( 'Move a social reply to the trash, taking it off the blog post. It can be restored from Comments > Trash. Comments nested under it move up to its parent so they stay visible (restoring it does not re-nest them). Only works on social replies, never regular comments.', 'social-replies' ),
+				'category'            => 'social-replies',
 				'input_schema'        => array(
 					'type'                 => 'object',
 					'properties'           => array(
 						'id' => array(
 							'type'        => 'integer',
-							'description' => __( 'Comment ID of the social reply, from rb-social/list-replies.', 'rb-social-replies' ),
+							'description' => __( 'Comment ID of the social reply, from social-replies/list-replies.', 'social-replies' ),
 						),
 					),
 					'required'             => array( 'id' ),
 					'additionalProperties' => false,
 				),
-				'output_schema'       => rb_social_schema_reply(),
+				'output_schema'       => social_replies_schema_reply(),
 				'execute_callback'    => function ( $input ) {
 					$comment = get_comment( (int) $input['id'] );
-					if ( ! $comment || ! rb_social_is_social( $comment ) ) {
-						return new WP_Error( 'rb_social_not_found', __( 'No social reply with that ID.', 'rb-social-replies' ) );
+					if ( ! $comment || ! social_replies_is_social( $comment ) ) {
+						return new WP_Error( 'social_replies_not_found', __( 'No social reply with that ID.', 'social-replies' ) );
 					}
 					if ( ! current_user_can( 'edit_post', $comment->comment_post_ID ) ) {
-						return new WP_Error( 'rb_social_forbidden', __( 'You cannot edit that post.', 'rb-social-replies' ) );
+						return new WP_Error( 'social_replies_forbidden', __( 'You cannot edit that post.', 'social-replies' ) );
 					}
 					// Trashing a comment hides everything nested under it; keep those visible.
 					foreach ( get_comments(
@@ -467,7 +467,7 @@ add_action(
 						);
 					}
 					wp_trash_comment( $comment->comment_ID );
-					return rb_social_reply_data( get_comment( $comment->comment_ID ) );
+					return social_replies_reply_data( get_comment( $comment->comment_ID ) );
 				},
 				'permission_callback' => function () {
 					return current_user_can( 'moderate_comments' );

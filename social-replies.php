@@ -1,47 +1,73 @@
 <?php
 /**
- * Plugin Name:       RB Social Replies
- * Plugin URI:        https://github.com/burtrw/rb-social-replies
+ * Plugin Name:       Social Replies
+ * Plugin URI:        https://github.com/burtrw/social-replies
  * Description:       Show posts and replies from X, Threads and other networks that link to a blog post, and pingbacks from other sites, as labeled comments that link back to the original. For block themes.
- * Version:           0.5.0
+ * Version:           0.6.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Ronnie Burt
  * Author URI:        https://ronnieburt.com
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
- * Text Domain:       rb-social-replies
+ * Text Domain:       social-replies
  * Domain Path:       /languages
- * Update URI:        https://github.com/burtrw/rb-social-replies
+ * Update URI:        https://github.com/burtrw/social-replies
  *
  * Each social post is stored as a real comment with comment_type "social", so it
  * counts toward the comment total and can be moderated, edited or trashed under
  * Comments. Extra details live in comment meta:
- *   _rb_platform    x | threads | bluesky | mastodon | linkedin | other
- *   _rb_source_url  link to the original post
- *   _rb_handle      the author's @handle, without the @
- *   _rb_avatar      photo URL (copied into the Media Library)
- *   _rb_avatar_id   attachment ID of that copy
+ *   _social_reply_platform    x | threads | bluesky | mastodon | linkedin | other
+ *   _social_reply_source_url  link to the original post
+ *   _social_reply_handle      the author's @handle, without the @
+ *   _social_reply_avatar      photo URL (copied into the Media Library)
+ *   _social_reply_avatar_id   attachment ID of that copy
  */
 
 defined( 'ABSPATH' ) || exit;
 
-const RB_SOCIAL_TYPE    = 'social';
-const RB_SOCIAL_VERSION = '0.5.0';
-const RB_SOCIAL_FILE    = __FILE__;
+const SOCIAL_REPLIES_TYPE    = 'social';
+const SOCIAL_REPLIES_VERSION = '0.6.0';
+const SOCIAL_REPLIES_FILE    = __FILE__;
 
 add_action(
 	'init',
 	function () {
-		load_plugin_textdomain( 'rb-social-replies', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
+		load_plugin_textdomain( 'social-replies', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
 	}
 );
 
 /**
- * Post types that can have social replies. Filter with rb_social_post_types.
+ * One-time upgrade from the plugin's earlier name (RB Social Replies): rename
+ * its stored fields so existing replies, photos and settings carry over.
  */
-function rb_social_post_types() {
-	return (array) apply_filters( 'rb_social_post_types', array( 'post' ) );
+add_action(
+	'init',
+	function () {
+		if ( (int) get_option( 'social_replies_schema', 0 ) >= 1 ) {
+			return;
+		}
+		global $wpdb;
+		foreach ( array( 'platform', 'source_url', 'handle', 'avatar', 'avatar_id' ) as $key ) {
+			$wpdb->update( $wpdb->commentmeta, array( 'meta_key' => '_social_reply_' . $key ), array( 'meta_key' => '_rb_' . $key ) ); // phpcs:ignore WordPress.DB
+		}
+		$wpdb->update( $wpdb->postmeta, array( 'meta_key' => '_social_reply_photo' ), array( 'meta_key' => '_rb_social_photo' ) ); // phpcs:ignore WordPress.DB
+		$old = get_option( 'rb_social_delete_on_uninstall', null );
+		if ( null !== $old ) {
+			update_option( 'social_replies_delete_on_uninstall', (bool) $old );
+			delete_option( 'rb_social_delete_on_uninstall' );
+		}
+		wp_cache_flush_group( 'comment' );
+		update_option( 'social_replies_schema', 1 );
+	},
+	1
+);
+
+/**
+ * Post types that can have social replies. Filter with social_replies_post_types.
+ */
+function social_replies_post_types() {
+	return (array) apply_filters( 'social_replies_post_types', array( 'post' ) );
 }
 
 // Abilities for agents and connectors (WordPress 6.9+).
@@ -53,23 +79,23 @@ if ( function_exists( 'wp_register_ability' ) ) {
  * Platforms
  * ---------------------------------------------------------------------- */
 
-function rb_social_platforms() {
+function social_replies_platforms() {
 	return array(
 		'x'        => array( 'label' => 'X', 'profile' => 'https://x.com/%s' ),
 		'threads'  => array( 'label' => 'Threads', 'profile' => 'https://www.threads.com/@%s' ),
 		'bluesky'  => array( 'label' => 'Bluesky', 'profile' => 'https://bsky.app/profile/%s' ),
 		'mastodon' => array( 'label' => 'Mastodon', 'profile' => '' ),
 		'linkedin' => array( 'label' => 'LinkedIn', 'profile' => '' ),
-		'other'    => array( 'label' => __( 'the web', 'rb-social-replies' ), 'profile' => '' ),
+		'other'    => array( 'label' => __( 'the web', 'social-replies' ), 'profile' => '' ),
 	);
 }
 
-function rb_social_platform_label( $platform ) {
-	$platforms = rb_social_platforms();
+function social_replies_platform_label( $platform ) {
+	$platforms = social_replies_platforms();
 	return isset( $platforms[ $platform ] ) ? $platforms[ $platform ]['label'] : $platforms['other']['label'];
 }
 
-function rb_social_detect_platform( $url ) {
+function social_replies_detect_platform( $url ) {
 	$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
 	$host = preg_replace( '/^(www\.|mobile\.)/', '', $host );
 	if ( in_array( $host, array( 'x.com', 'twitter.com' ), true ) ) {
@@ -99,8 +125,8 @@ function rb_social_detect_platform( $url ) {
  * blank for the author to fill in. X gives name, handle, text and date; Threads
  * gives name, handle, text and profile photo (no date).
  */
-function rb_social_fetch( $url ) {
-	$platform = rb_social_detect_platform( $url );
+function social_replies_fetch( $url ) {
+	$platform = social_replies_detect_platform( $url );
 	$data     = array(
 		'platform' => $platform,
 		'url'      => $url,
@@ -151,11 +177,11 @@ function rb_social_fetch( $url ) {
 			$url,
 			array(
 				'timeout'    => 10,
-				'user-agent' => 'Mozilla/5.0 (compatible; RBSocialReplies/' . RB_SOCIAL_VERSION . '; +' . home_url( '/' ) . ')',
+				'user-agent' => 'Mozilla/5.0 (compatible; SocialReplies/' . SOCIAL_REPLIES_VERSION . '; +' . home_url( '/' ) . ')',
 			)
 		);
 		if ( 200 === wp_remote_retrieve_response_code( $response ) ) {
-			$meta = rb_social_og_tags( wp_remote_retrieve_body( $response ) );
+			$meta = social_replies_og_tags( wp_remote_retrieve_body( $response ) );
 			// og:title looks like "Name (@handle) on Threads".
 			if ( ! empty( $meta['og:title'] ) && preg_match( '#^(.*?)\s*\(@([^)]+)\)#u', $meta['og:title'], $m ) ) {
 				$data['name']   = trim( $m[1] );
@@ -173,13 +199,13 @@ function rb_social_fetch( $url ) {
 	}
 
 	if ( '' === $data['handle'] ) {
-		$data['handle'] = rb_social_handle_from_url( $url, $platform );
+		$data['handle'] = social_replies_handle_from_url( $url, $platform );
 	}
 
 	return $data;
 }
 
-function rb_social_og_tags( $html ) {
+function social_replies_og_tags( $html ) {
 	$tags = array();
 	if ( preg_match_all( '#<meta\s+(?:property|name)="([^"]+)"\s+content="([^"]*)"#i', $html, $m, PREG_SET_ORDER ) ) {
 		foreach ( $m as $match ) {
@@ -192,7 +218,7 @@ function rb_social_og_tags( $html ) {
 	return $tags;
 }
 
-function rb_social_handle_from_url( $url, $platform ) {
+function social_replies_handle_from_url( $url, $platform ) {
 	$path = (string) wp_parse_url( $url, PHP_URL_PATH );
 	if ( 'x' === $platform && preg_match( '#^/([A-Za-z0-9_]+)/status/#', $path, $m ) ) {
 		return $m[1];
@@ -213,7 +239,7 @@ function rb_social_handle_from_url( $url, $platform ) {
  *
  * @return array{url:string,id:int}
  */
-function rb_social_store_avatar( $remote_url, $post_id = 0, $title = '' ) {
+function social_replies_store_avatar( $remote_url, $post_id = 0, $title = '' ) {
 	$none = array(
 		'url' => '',
 		'id'  => 0,
@@ -240,7 +266,7 @@ function rb_social_store_avatar( $remote_url, $post_id = 0, $title = '' ) {
 	require_once ABSPATH . 'wp-admin/includes/image.php';
 
 	$ext = ( false !== strpos( $type, 'png' ) ) ? 'png' : ( ( false !== strpos( $type, 'webp' ) ) ? 'webp' : 'jpg' );
-	$tmp = wp_tempnam( 'rb-social' );
+	$tmp = wp_tempnam( 'social-replies' );
 	if ( ! $tmp || false === file_put_contents( $tmp, $body ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
 		return $none;
 	}
@@ -250,13 +276,13 @@ function rb_social_store_avatar( $remote_url, $post_id = 0, $title = '' ) {
 			'tmp_name' => $tmp,
 		),
 		(int) $post_id,
-		'' !== $title ? $title : __( 'Social reply photo', 'rb-social-replies' )
+		'' !== $title ? $title : __( 'Social reply photo', 'social-replies' )
 	);
 	if ( is_wp_error( $id ) ) {
 		@unlink( $tmp ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
 		return $none;
 	}
-	update_post_meta( $id, '_rb_social_photo', 1 );
+	update_post_meta( $id, '_social_reply_photo', 1 );
 	return array(
 		'url' => (string) wp_get_attachment_url( $id ),
 		'id'  => (int) $id,
@@ -266,12 +292,12 @@ function rb_social_store_avatar( $remote_url, $post_id = 0, $title = '' ) {
 /**
  * Save a photo for a social reply (copying it in) and remember the copy.
  */
-function rb_social_set_avatar( $comment_id, $remote_url ) {
+function social_replies_set_avatar( $comment_id, $remote_url ) {
 	$comment = get_comment( $comment_id );
-	$title   = $comment ? sprintf( /* translators: %s: name of the person */ __( 'Photo: %s', 'rb-social-replies' ), $comment->comment_author ) : '';
-	$photo   = '' === $remote_url ? array( 'url' => '', 'id' => 0 ) : rb_social_store_avatar( $remote_url, $comment ? $comment->comment_post_ID : 0, $title );
-	update_comment_meta( $comment_id, '_rb_avatar', esc_url_raw( $photo['url'] ) );
-	update_comment_meta( $comment_id, '_rb_avatar_id', (int) $photo['id'] );
+	$title   = $comment ? sprintf( /* translators: %s: name of the person */ __( 'Photo: %s', 'social-replies' ), $comment->comment_author ) : '';
+	$photo   = '' === $remote_url ? array( 'url' => '', 'id' => 0 ) : social_replies_store_avatar( $remote_url, $comment ? $comment->comment_post_ID : 0, $title );
+	update_comment_meta( $comment_id, '_social_reply_avatar', esc_url_raw( $photo['url'] ) );
+	update_comment_meta( $comment_id, '_social_reply_avatar_id', (int) $photo['id'] );
 	return $photo['url'];
 }
 
@@ -279,17 +305,17 @@ function rb_social_set_avatar( $comment_id, $remote_url ) {
  * Saving
  * ---------------------------------------------------------------------- */
 
-function rb_social_meta( $comment, $key ) {
-	return (string) get_comment_meta( is_object( $comment ) ? $comment->comment_ID : $comment, '_rb_' . $key, true );
+function social_replies_meta( $comment, $key ) {
+	return (string) get_comment_meta( is_object( $comment ) ? $comment->comment_ID : $comment, '_social_reply_' . $key, true );
 }
 
-function rb_social_is_social( $comment ) {
+function social_replies_is_social( $comment ) {
 	$comment = get_comment( $comment );
-	return $comment && RB_SOCIAL_TYPE === $comment->comment_type;
+	return $comment && SOCIAL_REPLIES_TYPE === $comment->comment_type;
 }
 
-function rb_social_profile_url( $platform, $handle ) {
-	$platforms = rb_social_platforms();
+function social_replies_profile_url( $platform, $handle ) {
+	$platforms = social_replies_platforms();
 	if ( '' === $handle || empty( $platforms[ $platform ]['profile'] ) ) {
 		return '';
 	}
@@ -303,7 +329,7 @@ function rb_social_profile_url( $platform, $handle ) {
  *
  * @return int|WP_Error The parent ID.
  */
-function rb_social_check_parent( $post_id, $parent_id, $comment_id = 0 ) {
+function social_replies_check_parent( $post_id, $parent_id, $comment_id = 0 ) {
 	$parent_id = (int) $parent_id;
 	if ( 0 === $parent_id ) {
 		return 0;
@@ -311,18 +337,18 @@ function rb_social_check_parent( $post_id, $parent_id, $comment_id = 0 ) {
 	$parent = get_comment( $parent_id );
 	if ( ! $parent || (int) $parent->comment_post_ID !== (int) $post_id ) {
 		/* translators: %d: comment ID */
-		return new WP_Error( 'rb_social_parent', sprintf( __( 'Comment %d is not on this post.', 'rb-social-replies' ), $parent_id ) );
+		return new WP_Error( 'social_replies_parent', sprintf( __( 'Comment %d is not on this post.', 'social-replies' ), $parent_id ) );
 	}
 	if ( in_array( $parent->comment_approved, array( 'trash', 'spam', 'post-trashed' ), true ) ) {
 		/* translators: %d: comment ID */
-		return new WP_Error( 'rb_social_parent', sprintf( __( 'Comment %d is in the trash or marked as spam.', 'rb-social-replies' ), $parent_id ) );
+		return new WP_Error( 'social_replies_parent', sprintf( __( 'Comment %d is in the trash or marked as spam.', 'social-replies' ), $parent_id ) );
 	}
 	if ( $comment_id ) {
 		// Walk up from the new parent; finding the reply itself would make a loop.
 		$check = $parent;
 		while ( $check ) {
 			if ( (int) $check->comment_ID === (int) $comment_id ) {
-				return new WP_Error( 'rb_social_parent', __( 'A reply cannot be nested under itself or under one of its own replies.', 'rb-social-replies' ) );
+				return new WP_Error( 'social_replies_parent', __( 'A reply cannot be nested under itself or under one of its own replies.', 'social-replies' ) );
 			}
 			$check = $check->comment_parent ? get_comment( $check->comment_parent ) : null;
 		}
@@ -333,19 +359,19 @@ function rb_social_check_parent( $post_id, $parent_id, $comment_id = 0 ) {
 /**
  * @return int|WP_Error New comment ID.
  */
-function rb_social_add( $post_id, $fields ) {
+function social_replies_add( $post_id, $fields ) {
 	$url = esc_url_raw( trim( (string) $fields['url'] ) );
 	if ( '' === $url ) {
-		return new WP_Error( 'rb_social_url', __( 'Add the link to the post first.', 'rb-social-replies' ) );
+		return new WP_Error( 'social_replies_url', __( 'Add the link to the post first.', 'social-replies' ) );
 	}
 	$platform = sanitize_key( $fields['platform'] );
-	if ( ! array_key_exists( $platform, rb_social_platforms() ) ) {
-		$platform = rb_social_detect_platform( $url );
+	if ( ! array_key_exists( $platform, social_replies_platforms() ) ) {
+		$platform = social_replies_detect_platform( $url );
 	}
 	$handle = ltrim( sanitize_text_field( $fields['handle'] ), '@' );
 	$name   = sanitize_text_field( $fields['name'] );
 	if ( '' === $name ) {
-		$name = '' !== $handle ? '@' . $handle : rb_social_platform_label( $platform );
+		$name = '' !== $handle ? '@' . $handle : social_replies_platform_label( $platform );
 	}
 
 	$local = current_time( 'timestamp' );
@@ -358,7 +384,7 @@ function rb_social_add( $post_id, $fields ) {
 	$date     = gmdate( 'Y-m-d H:i:s', $local );
 	$date_gmt = get_gmt_from_date( $date );
 
-	$parent = rb_social_check_parent( $post_id, isset( $fields['parent'] ) ? $fields['parent'] : 0 );
+	$parent = social_replies_check_parent( $post_id, isset( $fields['parent'] ) ? $fields['parent'] : 0 );
 	if ( is_wp_error( $parent ) ) {
 		return $parent;
 	}
@@ -369,25 +395,25 @@ function rb_social_add( $post_id, $fields ) {
 			'comment_parent'       => $parent,
 			'comment_author'       => $name,
 			'comment_author_email' => '',
-			'comment_author_url'   => rb_social_profile_url( $platform, $handle ),
+			'comment_author_url'   => social_replies_profile_url( $platform, $handle ),
 			'comment_content'      => sanitize_textarea_field( $fields['text'] ),
-			'comment_type'         => RB_SOCIAL_TYPE,
+			'comment_type'         => SOCIAL_REPLIES_TYPE,
 			'comment_approved'     => 1,
 			'comment_date'         => $date,
 			'comment_date_gmt'     => $date_gmt,
 			'user_id'              => 0,
 			'comment_meta'         => array(
-				'_rb_platform'   => $platform,
-				'_rb_source_url' => $url,
-				'_rb_handle'     => $handle,
+				'_social_reply_platform'   => $platform,
+				'_social_reply_source_url' => $url,
+				'_social_reply_handle'     => $handle,
 			),
 		)
 	);
 	if ( ! $comment_id ) {
-		return new WP_Error( 'rb_social_save', __( 'Could not save this reply.', 'rb-social-replies' ) );
+		return new WP_Error( 'social_replies_save', __( 'Could not save this reply.', 'social-replies' ) );
 	}
 	if ( ! empty( $fields['avatar'] ) ) {
-		rb_social_set_avatar( $comment_id, esc_url_raw( (string) $fields['avatar'] ) );
+		social_replies_set_avatar( $comment_id, esc_url_raw( (string) $fields['avatar'] ) );
 	}
 	return (int) $comment_id;
 }
@@ -399,81 +425,81 @@ function rb_social_add( $post_id, $fields ) {
 add_action(
 	'add_meta_boxes',
 	function () {
-		add_meta_box( 'rb-social-replies', __( 'Social replies', 'rb-social-replies' ), 'rb_social_render_box', rb_social_post_types(), 'normal', 'default' );
+		add_meta_box( 'social-replies', __( 'Social replies', 'social-replies' ), 'social_replies_render_box', social_replies_post_types(), 'normal', 'default' );
 	}
 );
 
-function rb_social_render_list( $post_id ) {
+function social_replies_render_list( $post_id ) {
 	$replies = get_comments(
 		array(
 			'post_id' => $post_id,
-			'type'    => RB_SOCIAL_TYPE,
+			'type'    => SOCIAL_REPLIES_TYPE,
 			'status'  => 'all',
 			'orderby' => 'comment_date_gmt',
 			'order'   => 'ASC',
 		)
 	);
 	if ( ! $replies ) {
-		return '<p class="rb-social-admin__empty">' . esc_html__( 'None yet.', 'rb-social-replies' ) . '</p>';
+		return '<p class="social-replies-admin__empty">' . esc_html__( 'None yet.', 'social-replies' ) . '</p>';
 	}
-	$out = '<ul class="rb-social-admin__list">';
+	$out = '<ul class="social-replies-admin__list">';
 	foreach ( $replies as $reply ) {
-		$handle = rb_social_meta( $reply, 'handle' );
+		$handle = social_replies_meta( $reply, 'handle' );
 		$out   .= sprintf(
-			'<li><strong>%1$s</strong>%2$s <span class="rb-social-admin__meta">%3$s · %4$s%5$s</span><br><span class="rb-social-admin__text">%6$s</span><br><a href="%7$s" target="_blank" rel="noopener">%8$s</a> · <a href="%9$s">%10$s</a> · <button type="button" class="button-link rb-social-admin__remove" data-id="%11$d">%12$s</button></li>',
+			'<li><strong>%1$s</strong>%2$s <span class="social-replies-admin__meta">%3$s · %4$s%5$s</span><br><span class="social-replies-admin__text">%6$s</span><br><a href="%7$s" target="_blank" rel="noopener">%8$s</a> · <a href="%9$s">%10$s</a> · <button type="button" class="button-link social-replies-admin__remove" data-id="%11$d">%12$s</button></li>',
 			esc_html( $reply->comment_author ),
-			( $handle ? ' <span class="rb-social-admin__meta">@' . esc_html( $handle ) . '</span>' : '' ) . ( $reply->comment_parent ? ' <span class="rb-social-admin__meta">↳ ' . esc_html( sprintf( __( 'reply to %s', 'rb-social-replies' ), get_comment_author( $reply->comment_parent ) ) ) . '</span>' : '' ),
-			esc_html( rb_social_platform_label( rb_social_meta( $reply, 'platform' ) ) ),
+			( $handle ? ' <span class="social-replies-admin__meta">@' . esc_html( $handle ) . '</span>' : '' ) . ( $reply->comment_parent ? ' <span class="social-replies-admin__meta">↳ ' . esc_html( sprintf( __( 'reply to %s', 'social-replies' ), get_comment_author( $reply->comment_parent ) ) ) . '</span>' : '' ),
+			esc_html( social_replies_platform_label( social_replies_meta( $reply, 'platform' ) ) ),
 			esc_html( mysql2date( get_option( 'date_format' ), $reply->comment_date ) ),
-			'1' === (string) $reply->comment_approved ? '' : ' · ' . esc_html__( 'not approved', 'rb-social-replies' ),
-			esc_html( '' !== $reply->comment_content ? wp_trim_words( $reply->comment_content, 24 ) : __( '(shared, no text)', 'rb-social-replies' ) ),
-			esc_url( rb_social_meta( $reply, 'source_url' ) ),
-			esc_html__( 'Open original', 'rb-social-replies' ),
+			'1' === (string) $reply->comment_approved ? '' : ' · ' . esc_html__( 'not approved', 'social-replies' ),
+			esc_html( '' !== $reply->comment_content ? wp_trim_words( $reply->comment_content, 24 ) : __( '(shared, no text)', 'social-replies' ) ),
+			esc_url( social_replies_meta( $reply, 'source_url' ) ),
+			esc_html__( 'Open original', 'social-replies' ),
 			esc_url( admin_url( 'comment.php?action=editcomment&c=' . $reply->comment_ID ) ),
-			esc_html__( 'Edit', 'rb-social-replies' ),
+			esc_html__( 'Edit', 'social-replies' ),
 			(int) $reply->comment_ID,
-			esc_html__( 'Move to trash', 'rb-social-replies' )
+			esc_html__( 'Move to trash', 'social-replies' )
 		);
 	}
 	return $out . '</ul>';
 }
 
-function rb_social_render_box( $post ) {
-	$platforms = rb_social_platforms();
+function social_replies_render_box( $post ) {
+	$platforms = social_replies_platforms();
 	?>
-	<div class="rb-social-admin" data-post="<?php echo (int) $post->ID; ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( 'rb_social_' . $post->ID ) ); ?>">
-		<div class="rb-social-admin__current"><?php echo rb_social_render_list( $post->ID ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped above. ?></div>
+	<div class="social-replies-admin" data-post="<?php echo (int) $post->ID; ?>" data-nonce="<?php echo esc_attr( wp_create_nonce( 'social_replies_' . $post->ID ) ); ?>">
+		<div class="social-replies-admin__current"><?php echo social_replies_render_list( $post->ID ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped above. ?></div>
 
-		<h4><?php esc_html_e( 'Add a reply', 'rb-social-replies' ); ?></h4>
-		<p class="description"><?php esc_html_e( 'Paste the link to a post or reply on X, Threads or elsewhere, then Fetch. X fills in name, handle, text and date; Threads fills in name, handle, text and photo. Check everything before adding.', 'rb-social-replies' ); ?></p>
+		<h4><?php esc_html_e( 'Add a reply', 'social-replies' ); ?></h4>
+		<p class="description"><?php esc_html_e( 'Paste the link to a post or reply on X, Threads or elsewhere, then Fetch. X fills in name, handle, text and date; Threads fills in name, handle, text and photo. Check everything before adding.', 'social-replies' ); ?></p>
 
-		<div class="rb-social-admin__row">
+		<div class="social-replies-admin__row">
 			<input type="url" class="widefat" data-field="url" placeholder="https://x.com/…/status/…">
-			<button type="button" class="button rb-social-admin__fetch"><?php esc_html_e( 'Fetch', 'rb-social-replies' ); ?></button>
+			<button type="button" class="button social-replies-admin__fetch"><?php esc_html_e( 'Fetch', 'social-replies' ); ?></button>
 		</div>
 
-		<div class="rb-social-admin__grid">
-			<label><?php esc_html_e( 'Network', 'rb-social-replies' ); ?>
+		<div class="social-replies-admin__grid">
+			<label><?php esc_html_e( 'Network', 'social-replies' ); ?>
 				<select data-field="platform">
 					<?php foreach ( $platforms as $key => $platform ) : ?>
-						<option value="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( 'other' === $key ? __( 'Other', 'rb-social-replies' ) : $platform['label'] ); ?></option>
+						<option value="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( 'other' === $key ? __( 'Other', 'social-replies' ) : $platform['label'] ); ?></option>
 					<?php endforeach; ?>
 				</select>
 			</label>
-			<label><?php esc_html_e( 'Name', 'rb-social-replies' ); ?><input type="text" data-field="name"></label>
-			<label><?php esc_html_e( 'Handle', 'rb-social-replies' ); ?><input type="text" data-field="handle" placeholder="<?php esc_attr_e( 'without the @', 'rb-social-replies' ); ?>"></label>
-			<label><?php esc_html_e( 'Posted', 'rb-social-replies' ); ?><input type="datetime-local" data-field="date"></label>
+			<label><?php esc_html_e( 'Name', 'social-replies' ); ?><input type="text" data-field="name"></label>
+			<label><?php esc_html_e( 'Handle', 'social-replies' ); ?><input type="text" data-field="handle" placeholder="<?php esc_attr_e( 'without the @', 'social-replies' ); ?>"></label>
+			<label><?php esc_html_e( 'Posted', 'social-replies' ); ?><input type="datetime-local" data-field="date"></label>
 		</div>
-		<label class="rb-social-admin__full"><?php esc_html_e( 'Text (leave empty for a share with no comment)', 'rb-social-replies' ); ?>
+		<label class="social-replies-admin__full"><?php esc_html_e( 'Text (leave empty for a share with no comment)', 'social-replies' ); ?>
 			<textarea data-field="text" rows="3" class="widefat"></textarea>
 		</label>
-		<label class="rb-social-admin__full"><?php esc_html_e( 'Photo URL (optional; the network logo is shown without one)', 'rb-social-replies' ); ?>
+		<label class="social-replies-admin__full"><?php esc_html_e( 'Photo URL (optional; the network logo is shown without one)', 'social-replies' ); ?>
 			<input type="url" data-field="avatar" class="widefat">
 		</label>
 
 		<p>
-			<button type="button" class="button button-primary rb-social-admin__add"><?php esc_html_e( 'Add to this post', 'rb-social-replies' ); ?></button>
-			<span class="rb-social-admin__status" role="status"></span>
+			<button type="button" class="button button-primary social-replies-admin__add"><?php esc_html_e( 'Add to this post', 'social-replies' ); ?></button>
+			<span class="social-replies-admin__status" role="status"></span>
 		</p>
 	</div>
 	<?php
@@ -482,77 +508,77 @@ function rb_social_render_box( $post ) {
 add_action(
 	'admin_enqueue_scripts',
 	function ( $hook ) {
-		if ( ! in_array( $hook, array( 'post.php', 'post-new.php' ), true ) || ! in_array( get_current_screen()->post_type, rb_social_post_types(), true ) ) {
+		if ( ! in_array( $hook, array( 'post.php', 'post-new.php' ), true ) || ! in_array( get_current_screen()->post_type, social_replies_post_types(), true ) ) {
 			return;
 		}
 		$base = plugin_dir_url( __FILE__ ) . 'assets/';
-		wp_enqueue_style( 'rb-social-admin', $base . 'admin.css', array(), RB_SOCIAL_VERSION );
-		wp_enqueue_script( 'rb-social-admin', $base . 'admin.js', array(), RB_SOCIAL_VERSION, true );
+		wp_enqueue_style( 'social-replies-admin', $base . 'admin.css', array(), SOCIAL_REPLIES_VERSION );
+		wp_enqueue_script( 'social-replies-admin', $base . 'admin.js', array(), SOCIAL_REPLIES_VERSION, true );
 		wp_localize_script(
-			'rb-social-admin',
-			'rbSocial',
+			'social-replies-admin',
+			'socialReplies',
 			array(
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 				'i18n'    => array(
-					'fetching' => __( 'Fetching…', 'rb-social-replies' ),
-					'fetched'  => __( 'Filled in what the network shares. Check it, then add.', 'rb-social-replies' ),
-					'nothing'  => __( "Couldn't read that link. Fill in the fields yourself.", 'rb-social-replies' ),
-					'saving'   => __( 'Adding…', 'rb-social-replies' ),
-					'saved'    => __( 'Added.', 'rb-social-replies' ),
-					'confirm'  => __( 'Move this reply to the trash?', 'rb-social-replies' ),
+					'fetching' => __( 'Fetching…', 'social-replies' ),
+					'fetched'  => __( 'Filled in what the network shares. Check it, then add.', 'social-replies' ),
+					'nothing'  => __( "Couldn't read that link. Fill in the fields yourself.", 'social-replies' ),
+					'saving'   => __( 'Adding…', 'social-replies' ),
+					'saved'    => __( 'Added.', 'social-replies' ),
+					'confirm'  => __( 'Move this reply to the trash?', 'social-replies' ),
 				),
 			)
 		);
 	}
 );
 
-function rb_social_ajax_guard() {
+function social_replies_ajax_guard() {
 	$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
-	if ( ! $post_id || ! check_ajax_referer( 'rb_social_' . $post_id, 'nonce', false ) || ! current_user_can( 'edit_post', $post_id ) || ! current_user_can( 'moderate_comments' ) ) {
-		wp_send_json_error( array( 'message' => __( 'Not allowed.', 'rb-social-replies' ) ), 403 );
+	if ( ! $post_id || ! check_ajax_referer( 'social_replies_' . $post_id, 'nonce', false ) || ! current_user_can( 'edit_post', $post_id ) || ! current_user_can( 'moderate_comments' ) ) {
+		wp_send_json_error( array( 'message' => __( 'Not allowed.', 'social-replies' ) ), 403 );
 	}
 	return $post_id;
 }
 
 add_action(
-	'wp_ajax_rb_social_fetch',
+	'wp_ajax_social_reply_social_fetch',
 	function () {
-		rb_social_ajax_guard();
+		social_replies_ajax_guard();
 		$url = isset( $_POST['url'] ) ? esc_url_raw( wp_unslash( $_POST['url'] ) ) : '';
 		if ( '' === $url ) {
-			wp_send_json_error( array( 'message' => __( 'Add a link first.', 'rb-social-replies' ) ) );
+			wp_send_json_error( array( 'message' => __( 'Add a link first.', 'social-replies' ) ) );
 		}
-		wp_send_json_success( rb_social_fetch( $url ) );
+		wp_send_json_success( social_replies_fetch( $url ) );
 	}
 );
 
 add_action(
-	'wp_ajax_rb_social_add',
+	'wp_ajax_social_reply_social_add',
 	function () {
-		$post_id = rb_social_ajax_guard();
+		$post_id = social_replies_ajax_guard();
 		$fields  = array();
 		foreach ( array( 'url', 'platform', 'name', 'handle', 'text', 'date', 'avatar' ) as $key ) {
-			$fields[ $key ] = isset( $_POST[ $key ] ) ? wp_unslash( $_POST[ $key ] ) : ''; // phpcs:ignore -- sanitized in rb_social_add().
+			$fields[ $key ] = isset( $_POST[ $key ] ) ? wp_unslash( $_POST[ $key ] ) : ''; // phpcs:ignore -- sanitized in social_replies_add().
 		}
-		$result = rb_social_add( $post_id, $fields );
+		$result = social_replies_add( $post_id, $fields );
 		if ( is_wp_error( $result ) ) {
 			wp_send_json_error( array( 'message' => $result->get_error_message() ) );
 		}
-		wp_send_json_success( array( 'list' => rb_social_render_list( $post_id ) ) );
+		wp_send_json_success( array( 'list' => social_replies_render_list( $post_id ) ) );
 	}
 );
 
 add_action(
-	'wp_ajax_rb_social_remove',
+	'wp_ajax_social_reply_social_remove',
 	function () {
-		$post_id    = rb_social_ajax_guard();
+		$post_id    = social_replies_ajax_guard();
 		$comment_id = isset( $_POST['comment_id'] ) ? (int) $_POST['comment_id'] : 0;
 		$comment    = get_comment( $comment_id );
-		if ( ! $comment || (int) $comment->comment_post_ID !== $post_id || ! rb_social_is_social( $comment ) ) {
-			wp_send_json_error( array( 'message' => __( 'Reply not found.', 'rb-social-replies' ) ) );
+		if ( ! $comment || (int) $comment->comment_post_ID !== $post_id || ! social_replies_is_social( $comment ) ) {
+			wp_send_json_error( array( 'message' => __( 'Reply not found.', 'social-replies' ) ) );
 		}
 		wp_trash_comment( $comment_id );
-		wp_send_json_success( array( 'list' => rb_social_render_list( $post_id ) ) );
+		wp_send_json_success( array( 'list' => social_replies_render_list( $post_id ) ) );
 	}
 );
 
@@ -565,7 +591,7 @@ add_action(
 	function () {
 		register_setting(
 			'discussion',
-			'rb_social_delete_on_uninstall',
+			'social_replies_delete_on_uninstall',
 			array(
 				'type'              => 'boolean',
 				'default'           => false,
@@ -573,14 +599,14 @@ add_action(
 			)
 		);
 		add_settings_field(
-			'rb_social_delete_on_uninstall',
-			__( 'Social replies', 'rb-social-replies' ),
+			'social_replies_delete_on_uninstall',
+			__( 'Social replies', 'social-replies' ),
 			function () {
 				printf(
-					'<label><input type="checkbox" name="rb_social_delete_on_uninstall" value="1" %1$s> %2$s</label><p class="description">%3$s</p>',
-					checked( get_option( 'rb_social_delete_on_uninstall' ), true, false ),
-					esc_html__( 'Delete social replies and their saved photos when the RB Social Replies plugin is deleted', 'rb-social-replies' ),
-					esc_html__( 'Left unticked, they stay in Comments (shown as plain comments) and the photos stay in the Media Library. Pingbacks are never deleted.', 'rb-social-replies' )
+					'<label><input type="checkbox" name="social_replies_delete_on_uninstall" value="1" %1$s> %2$s</label><p class="description">%3$s</p>',
+					checked( get_option( 'social_replies_delete_on_uninstall' ), true, false ),
+					esc_html__( 'Delete social replies and their saved photos when the Social Replies plugin is deleted', 'social-replies' ),
+					esc_html__( 'Left unticked, they stay in Comments (shown as plain comments) and the photos stay in the Media Library. Pingbacks are never deleted.', 'social-replies' )
 				);
 			},
 			'discussion',
@@ -596,26 +622,26 @@ add_action(
 add_action(
 	'add_meta_boxes_comment',
 	function ( $comment ) {
-		if ( rb_social_is_social( $comment ) ) {
-			add_meta_box( 'rb-social-reply', __( 'Social reply', 'rb-social-replies' ), 'rb_social_render_comment_box', 'comment', 'normal' );
+		if ( social_replies_is_social( $comment ) ) {
+			add_meta_box( 'social-replies-reply', __( 'Social reply', 'social-replies' ), 'social_replies_render_comment_box', 'comment', 'normal' );
 		}
 	}
 );
 
-function rb_social_render_comment_box( $comment ) {
-	wp_nonce_field( 'rb_social_comment_' . $comment->comment_ID, 'rb_social_comment_nonce' );
-	$platform = rb_social_meta( $comment, 'platform' );
+function social_replies_render_comment_box( $comment ) {
+	wp_nonce_field( 'social_replies_comment_' . $comment->comment_ID, 'social_replies_comment_nonce' );
+	$platform = social_replies_meta( $comment, 'platform' );
 	?>
 	<table class="form-table" role="presentation">
-		<tr><th><label for="rb_social_platform"><?php esc_html_e( 'Network', 'rb-social-replies' ); ?></label></th><td>
-			<select id="rb_social_platform" name="rb_social_platform">
-				<?php foreach ( rb_social_platforms() as $key => $p ) : ?>
-					<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $platform, $key ); ?>><?php echo esc_html( 'other' === $key ? __( 'Other', 'rb-social-replies' ) : $p['label'] ); ?></option>
+		<tr><th><label for="social_replies_platform"><?php esc_html_e( 'Network', 'social-replies' ); ?></label></th><td>
+			<select id="social_replies_platform" name="social_replies_platform">
+				<?php foreach ( social_replies_platforms() as $key => $p ) : ?>
+					<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $platform, $key ); ?>><?php echo esc_html( 'other' === $key ? __( 'Other', 'social-replies' ) : $p['label'] ); ?></option>
 				<?php endforeach; ?>
 			</select></td></tr>
-		<tr><th><label for="rb_social_source_url"><?php esc_html_e( 'Original post', 'rb-social-replies' ); ?></label></th><td><input type="url" class="widefat" id="rb_social_source_url" name="rb_social_source_url" value="<?php echo esc_attr( rb_social_meta( $comment, 'source_url' ) ); ?>"></td></tr>
-		<tr><th><label for="rb_social_handle"><?php esc_html_e( 'Handle', 'rb-social-replies' ); ?></label></th><td><input type="text" id="rb_social_handle" name="rb_social_handle" value="<?php echo esc_attr( rb_social_meta( $comment, 'handle' ) ); ?>"></td></tr>
-		<tr><th><label for="rb_social_avatar"><?php esc_html_e( 'Photo URL', 'rb-social-replies' ); ?></label></th><td><input type="url" class="widefat" id="rb_social_avatar" name="rb_social_avatar" value="<?php echo esc_attr( rb_social_meta( $comment, 'avatar' ) ); ?>"></td></tr>
+		<tr><th><label for="social_replies_source_url"><?php esc_html_e( 'Original post', 'social-replies' ); ?></label></th><td><input type="url" class="widefat" id="social_replies_source_url" name="social_replies_source_url" value="<?php echo esc_attr( social_replies_meta( $comment, 'source_url' ) ); ?>"></td></tr>
+		<tr><th><label for="social_replies_handle"><?php esc_html_e( 'Handle', 'social-replies' ); ?></label></th><td><input type="text" id="social_replies_handle" name="social_replies_handle" value="<?php echo esc_attr( social_replies_meta( $comment, 'handle' ) ); ?>"></td></tr>
+		<tr><th><label for="social_replies_avatar"><?php esc_html_e( 'Photo URL', 'social-replies' ); ?></label></th><td><input type="url" class="widefat" id="social_replies_avatar" name="social_replies_avatar" value="<?php echo esc_attr( social_replies_meta( $comment, 'avatar' ) ); ?>"></td></tr>
 	</table>
 	<?php
 }
@@ -623,17 +649,17 @@ function rb_social_render_comment_box( $comment ) {
 add_action(
 	'edit_comment',
 	function ( $comment_id ) {
-		if ( ! isset( $_POST['rb_social_comment_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['rb_social_comment_nonce'] ) ), 'rb_social_comment_' . $comment_id ) || ! current_user_can( 'edit_comment', $comment_id ) ) {
+		if ( ! isset( $_POST['social_replies_comment_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['social_replies_comment_nonce'] ) ), 'social_replies_comment_' . $comment_id ) || ! current_user_can( 'edit_comment', $comment_id ) ) {
 			return;
 		}
-		$platform = isset( $_POST['rb_social_platform'] ) ? sanitize_key( $_POST['rb_social_platform'] ) : 'other';
-		$handle   = isset( $_POST['rb_social_handle'] ) ? ltrim( sanitize_text_field( wp_unslash( $_POST['rb_social_handle'] ) ), '@' ) : '';
-		update_comment_meta( $comment_id, '_rb_platform', array_key_exists( $platform, rb_social_platforms() ) ? $platform : 'other' );
-		update_comment_meta( $comment_id, '_rb_handle', $handle );
-		update_comment_meta( $comment_id, '_rb_source_url', isset( $_POST['rb_social_source_url'] ) ? esc_url_raw( wp_unslash( $_POST['rb_social_source_url'] ) ) : '' );
-		$avatar = isset( $_POST['rb_social_avatar'] ) ? esc_url_raw( wp_unslash( $_POST['rb_social_avatar'] ) ) : '';
-		if ( $avatar !== rb_social_meta( $comment_id, 'avatar' ) ) {
-			rb_social_set_avatar( $comment_id, $avatar );
+		$platform = isset( $_POST['social_replies_platform'] ) ? sanitize_key( $_POST['social_replies_platform'] ) : 'other';
+		$handle   = isset( $_POST['social_replies_handle'] ) ? ltrim( sanitize_text_field( wp_unslash( $_POST['social_replies_handle'] ) ), '@' ) : '';
+		update_comment_meta( $comment_id, '_social_reply_platform', array_key_exists( $platform, social_replies_platforms() ) ? $platform : 'other' );
+		update_comment_meta( $comment_id, '_social_reply_handle', $handle );
+		update_comment_meta( $comment_id, '_social_reply_source_url', isset( $_POST['social_replies_source_url'] ) ? esc_url_raw( wp_unslash( $_POST['social_replies_source_url'] ) ) : '' );
+		$avatar = isset( $_POST['social_replies_avatar'] ) ? esc_url_raw( wp_unslash( $_POST['social_replies_avatar'] ) ) : '';
+		if ( $avatar !== social_replies_meta( $comment_id, 'avatar' ) ) {
+			social_replies_set_avatar( $comment_id, $avatar );
 		}
 	}
 );
@@ -650,10 +676,10 @@ add_action(
 		wp_enqueue_block_style(
 			'core/comments',
 			array(
-				'handle' => 'rb-social-replies',
-				'src'    => plugins_url( 'assets/front.css', RB_SOCIAL_FILE ),
-				'path'   => plugin_dir_path( RB_SOCIAL_FILE ) . 'assets/front.css',
-				'ver'    => RB_SOCIAL_VERSION,
+				'handle' => 'social-replies',
+				'src'    => plugins_url( 'assets/front.css', SOCIAL_REPLIES_FILE ),
+				'path'   => plugin_dir_path( SOCIAL_REPLIES_FILE ) . 'assets/front.css',
+				'ver'    => SOCIAL_REPLIES_VERSION,
 			)
 		);
 	}
@@ -661,10 +687,10 @@ add_action(
 
 /**
  * Is a link on this blog? Matches the site's own address; add old addresses
- * (a staging copy, a previous domain) with the rb_social_own_hosts filter so
+ * (a staging copy, a previous domain) with the social_replies_own_hosts filter so
  * pingbacks from them count as "from this blog".
  */
-function rb_social_is_own_link( $url ) {
+function social_replies_is_own_link( $url ) {
 	$strip = function ( $host ) {
 		return preg_replace( '/^www\./', '', strtolower( (string) $host ) );
 	};
@@ -673,18 +699,18 @@ function rb_social_is_own_link( $url ) {
 		return false;
 	}
 	$own = array( wp_parse_url( home_url(), PHP_URL_HOST ), wp_parse_url( site_url(), PHP_URL_HOST ) );
-	$own = array_map( $strip, (array) apply_filters( 'rb_social_own_hosts', $own ) );
+	$own = array_map( $strip, (array) apply_filters( 'social_replies_own_hosts', $own ) );
 	return in_array( $host, $own, true );
 }
 
 /**
  * Image for "from this blog" cards: the site icon, or a neutral tile.
- * Filter with rb_social_self_avatar.
+ * Filter with social_replies_self_avatar.
  */
-function rb_social_self_avatar() {
+function social_replies_self_avatar() {
 	$icon = get_site_icon_url( 112 );
-	$url  = $icon ? $icon : plugins_url( 'assets/avatars/self.svg', RB_SOCIAL_FILE ) . '?ver=' . RB_SOCIAL_VERSION;
-	return (string) apply_filters( 'rb_social_self_avatar', $url );
+	$url  = $icon ? $icon : plugins_url( 'assets/avatars/self.svg', SOCIAL_REPLIES_FILE ) . '?ver=' . SOCIAL_REPLIES_VERSION;
+	return (string) apply_filters( 'social_replies_self_avatar', $url );
 }
 
 /**
@@ -692,32 +718,32 @@ function rb_social_self_avatar() {
  * comment. kind is "social" (added by this plugin), "web" (a pingback or
  * trackback from another site) or "self" (one of this blog's posts linking here).
  */
-function rb_social_card( $comment ) {
+function social_replies_card( $comment ) {
 	$comment = get_comment( $comment );
 	if ( ! $comment ) {
 		return null;
 	}
 	$base = plugin_dir_url( __FILE__ ) . 'assets/avatars/';
-	$ver  = '?ver=' . RB_SOCIAL_VERSION;
+	$ver  = '?ver=' . SOCIAL_REPLIES_VERSION;
 
-	if ( RB_SOCIAL_TYPE === $comment->comment_type ) {
-		$platform = rb_social_meta( $comment, 'platform' );
-		if ( ! array_key_exists( $platform, rb_social_platforms() ) ) {
+	if ( SOCIAL_REPLIES_TYPE === $comment->comment_type ) {
+		$platform = social_replies_meta( $comment, 'platform' );
+		if ( ! array_key_exists( $platform, social_replies_platforms() ) ) {
 			$platform = 'other';
 		}
-		$label  = strtolower( rb_social_platform_label( $platform ) );
-		$handle = rb_social_meta( $comment, 'handle' );
-		$avatar = rb_social_meta( $comment, 'avatar' );
+		$label  = strtolower( social_replies_platform_label( $platform ) );
+		$handle = social_replies_meta( $comment, 'handle' );
+		$avatar = social_replies_meta( $comment, 'avatar' );
 		return array(
 			'kind'     => 'social',
 			'modifier' => $platform,
 			'name'     => $comment->comment_author,
 			'sub'      => '' !== $handle ? '@' . $handle : '',
 			/* translators: %s: network name, e.g. x */
-			'via'      => sprintf( __( 'via %s', 'rb-social-replies' ), $label ),
-			'source'   => rb_social_meta( $comment, 'source_url' ),
+			'via'      => sprintf( __( 'via %s', 'social-replies' ), $label ),
+			'source'   => social_replies_meta( $comment, 'source_url' ),
 			/* translators: %s: network name, e.g. x */
-			'view'     => sprintf( __( 'view on %s →', 'rb-social-replies' ), $label ),
+			'view'     => sprintf( __( 'view on %s →', 'social-replies' ), $label ),
 			'avatar'   => '' !== $avatar ? $avatar : $base . $platform . '.svg' . $ver,
 			'counts'   => true,
 		);
@@ -726,7 +752,7 @@ function rb_social_card( $comment ) {
 	if ( in_array( $comment->comment_type, array( 'pingback', 'trackback' ), true ) ) {
 		$source = $comment->comment_author_url;
 		$name   = html_entity_decode( $comment->comment_author, ENT_QUOTES, 'UTF-8' );
-		if ( rb_social_is_own_link( $source ) ) {
+		if ( social_replies_is_own_link( $source ) ) {
 			// Links from an old address: point them at the current site.
 			$parts = wp_parse_url( $source );
 			$path  = ( isset( $parts['path'] ) ? $parts['path'] : '/' ) . ( isset( $parts['query'] ) ? '?' . $parts['query'] : '' );
@@ -737,10 +763,10 @@ function rb_social_card( $comment ) {
 				'modifier' => 'self',
 				'name'     => $name,
 				'sub'      => '',
-				'via'      => __( 'from this blog', 'rb-social-replies' ),
+				'via'      => __( 'from this blog', 'social-replies' ),
 				'source'   => home_url( $path ),
-				'view'     => __( 'read the post →', 'rb-social-replies' ),
-				'avatar'   => rb_social_self_avatar(),
+				'view'     => __( 'read the post →', 'social-replies' ),
+				'avatar'   => social_replies_self_avatar(),
 				'counts'   => false,
 			);
 		}
@@ -750,10 +776,10 @@ function rb_social_card( $comment ) {
 			'modifier' => 'web',
 			'name'     => $name,
 			'sub'      => $domain,
-			'via'      => __( 'linked here', 'rb-social-replies' ),
+			'via'      => __( 'linked here', 'social-replies' ),
 			'source'   => $source,
 			/* translators: %s: domain of the linking site */
-			'view'     => '' !== $domain ? sprintf( __( 'read on %s →', 'rb-social-replies' ), $domain ) : __( 'read it →', 'rb-social-replies' ),
+			'view'     => '' !== $domain ? sprintf( __( 'read on %s →', 'social-replies' ), $domain ) : __( 'read it →', 'social-replies' ),
 			'avatar'   => $base . 'other.svg' . $ver,
 			'counts'   => true,
 		);
@@ -765,12 +791,12 @@ function rb_social_card( $comment ) {
 add_filter(
 	'comment_class',
 	function ( $classes, $css_class, $comment_id ) {
-		$card = rb_social_card( $comment_id );
+		$card = social_replies_card( $comment_id );
 		if ( $card ) {
-			$classes[] = 'rb-social';
-			$classes[] = 'rb-social--' . sanitize_html_class( $card['modifier'] );
+			$classes[] = 'social-reply';
+			$classes[] = 'social-reply--' . sanitize_html_class( $card['modifier'] );
 			if ( 'social' === $card['kind'] && '' === trim( get_comment( $comment_id )->comment_content ) ) {
-				$classes[] = 'rb-social--share';
+				$classes[] = 'social-reply--share';
 			}
 		}
 		return $classes;
@@ -785,7 +811,7 @@ add_filter(
 	'pre_get_avatar_data',
 	function ( $args, $id_or_email ) {
 		if ( $id_or_email instanceof WP_Comment ) {
-			$card = rb_social_card( $id_or_email );
+			$card = social_replies_card( $id_or_email );
 			if ( $card ) {
 				$args['url']          = $card['avatar'];
 				$args['found_avatar'] = true;
@@ -801,25 +827,25 @@ add_filter(
 add_filter(
 	'get_avatar_comment_types',
 	function ( $types ) {
-		return array_unique( array_merge( $types, array( RB_SOCIAL_TYPE, 'pingback', 'trackback' ) ) );
+		return array_unique( array_merge( $types, array( SOCIAL_REPLIES_TYPE, 'pingback', 'trackback' ) ) );
 	}
 );
 
 /**
  * The card for the comment a comment-template block is rendering, if any.
  */
-function rb_social_block_card( $instance ) {
+function social_replies_block_card( $instance ) {
 	if ( ! $instance instanceof WP_Block || empty( $instance->context['commentId'] ) ) {
 		return null;
 	}
-	$card = rb_social_card( $instance->context['commentId'] );
+	$card = social_replies_card( $instance->context['commentId'] );
 	if ( $card ) {
 		$card['comment'] = get_comment( $instance->context['commentId'] );
 	}
 	return $card;
 }
 
-function rb_social_insert_before_close( $html, $insert ) {
+function social_replies_insert_before_close( $html, $insert ) {
 	$pos = strrpos( $html, '</div>' );
 	return false === $pos ? $html . $insert : substr( $html, 0, $pos ) . $insert . substr( $html, $pos );
 }
@@ -828,7 +854,7 @@ function rb_social_insert_before_close( $html, $insert ) {
 add_filter(
 	'render_block_core/comment-author-name',
 	function ( $content, $block, $instance ) {
-		$card = rb_social_block_card( $instance );
+		$card = social_replies_block_card( $instance );
 		if ( ! $card ) {
 			return $content;
 		}
@@ -846,7 +872,7 @@ add_filter(
 		if ( '' === $card['sub'] ) {
 			return $content;
 		}
-		return rb_social_insert_before_close( $content, ' <span class="rb-social__handle">' . esc_html( $card['sub'] ) . '</span>' );
+		return social_replies_insert_before_close( $content, ' <span class="social-reply__handle">' . esc_html( $card['sub'] ) . '</span>' );
 	},
 	10,
 	3
@@ -856,14 +882,14 @@ add_filter(
 add_filter(
 	'render_block_core/comment-date',
 	function ( $content, $block, $instance ) {
-		$card = rb_social_block_card( $instance );
+		$card = social_replies_block_card( $instance );
 		if ( ! $card ) {
 			return $content;
 		}
 		if ( '' !== $card['source'] ) {
 			$content = preg_replace( '#<a href="[^"]*"#', '<a href="' . esc_url( $card['source'] ) . '" target="_blank" rel="nofollow noopener ugc"', $content, 1 );
 		}
-		return rb_social_insert_before_close( $content, ' <span class="rb-social__via">· ' . esc_html( $card['via'] ) . '</span>' );
+		return social_replies_insert_before_close( $content, ' <span class="social-reply__via">· ' . esc_html( $card['via'] ) . '</span>' );
 	},
 	10,
 	3
@@ -873,22 +899,22 @@ add_filter(
 add_filter(
 	'render_block_core/comment-content',
 	function ( $content, $block, $instance ) {
-		$card = rb_social_block_card( $instance );
+		$card = social_replies_block_card( $instance );
 		if ( ! $card ) {
 			return $content;
 		}
 		$view = '' === $card['source'] ? '' : sprintf(
-			'<p class="rb-social__view"><a href="%1$s" target="_blank" rel="nofollow noopener ugc">%2$s</a></p>',
+			'<p class="social-reply__view"><a href="%1$s" target="_blank" rel="nofollow noopener ugc">%2$s</a></p>',
 			esc_url( $card['source'] ),
 			esc_html( $card['view'] )
 		);
 		if ( 'social' === $card['kind'] && '' === trim( $card['comment']->comment_content ) ) {
-			$platform = rb_social_platform_label( $card['modifier'] );
+			$platform = social_replies_platform_label( $card['modifier'] );
 			/* translators: %s: network name, e.g. X */
-			$shared = '<p>' . esc_html( sprintf( __( 'Shared this on %s.', 'rb-social-replies' ), $platform ) ) . '</p>';
-			return '<div class="wp-block-comment-content rb-social__share">' . $shared . $view . '</div>';
+			$shared = '<p>' . esc_html( sprintf( __( 'Shared this on %s.', 'social-replies' ), $platform ) ) . '</p>';
+			return '<div class="wp-block-comment-content social-reply__share">' . $shared . $view . '</div>';
 		}
-		return rb_social_insert_before_close( $content, $view );
+		return social_replies_insert_before_close( $content, $view );
 	},
 	10,
 	3
@@ -898,7 +924,7 @@ add_filter(
 add_filter(
 	'render_block_core/comment-reply-link',
 	function ( $content, $block, $instance ) {
-		return rb_social_block_card( $instance ) ? '' : $content;
+		return social_replies_block_card( $instance ) ? '' : $content;
 	},
 	10,
 	3
@@ -916,11 +942,11 @@ add_filter(
 		foreach ( get_comments(
 			array(
 				'post_id' => $post_id,
-				'type'    => array( RB_SOCIAL_TYPE, 'pingback', 'trackback' ),
+				'type'    => array( SOCIAL_REPLIES_TYPE, 'pingback', 'trackback' ),
 				'status'  => 'approve',
 			)
 		) as $comment ) {
-			$card = rb_social_card( $comment );
+			$card = social_replies_card( $comment );
 			if ( $card && $card['counts'] ) {
 				++$elsewhere;
 			}
@@ -939,11 +965,11 @@ add_filter(
 		$parts = array();
 		if ( $local ) {
 			/* translators: %d: number of comments left on this site */
-			$parts[] = sprintf( _n( '%d comment', '%d comments', $local, 'rb-social-replies' ), $local );
+			$parts[] = sprintf( _n( '%d comment', '%d comments', $local, 'social-replies' ), $local );
 		}
 		/* translators: %d: number of social posts and links from other sites */
-		$parts[] = sprintf( _n( '%d mention elsewhere', '%d mentions elsewhere', $elsewhere, 'rb-social-replies' ), $elsewhere );
-		return $content . '<p class="rb-social-summary">// ' . esc_html( implode( ' · ', $parts ) ) . '</p>';
+		$parts[] = sprintf( _n( '%d mention elsewhere', '%d mentions elsewhere', $elsewhere, 'social-replies' ), $elsewhere );
+		return $content . '<p class="social-replies-summary">// ' . esc_html( implode( ' · ', $parts ) ) . '</p>';
 	},
 	10,
 	3
