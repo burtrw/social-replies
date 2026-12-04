@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       RB Social Replies
  * Description:       Show posts and replies from X, Threads and other networks that link to a blog post as labeled comments that link back to the original.
- * Version:           0.1.0
+ * Version:           0.2.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Ronnie Burt
@@ -21,7 +21,12 @@
 defined( 'ABSPATH' ) || exit;
 
 const RB_SOCIAL_TYPE    = 'social';
-const RB_SOCIAL_VERSION = '0.1.0';
+const RB_SOCIAL_VERSION = '0.2.0';
+
+// Abilities for agents and connectors (WordPress 6.9+).
+if ( function_exists( 'wp_register_ability' ) ) {
+	require_once __DIR__ . '/includes/abilities.php';
+}
 
 /* -------------------------------------------------------------------------
  * Platforms
