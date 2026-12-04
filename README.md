@@ -2,6 +2,12 @@
 
 Show the conversation that happens *elsewhere* right on your WordPress posts.
 
+<p align="center">
+  <img src="docs/example.png" width="600" alt="Comments on a blog post: a summary line reading 26 mentions elsewhere, two replies from X with the X logo, @handles and view on x links, a share from X with no text, and two pingback cards from other websites with read on links.">
+  <br>
+  <sub>Real examples from <a href="https://ronnieburt.com/wordpress-is-my-open-claw-now/">ronnieburt.com</a>, styled by the site's own block theme.</sub>
+</p>
+
 When someone posts about or replies to one of your posts on X, Threads or another network, paste the link and it shows up on your post as a labeled comment card. It shows their name and @handle, says where it came from ("via x"), and links back to the original. Pingbacks from other blogs get the same treatment, and a short line above your comments sums it all up:
 
 ```
