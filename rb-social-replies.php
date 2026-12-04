@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       RB Social Replies
  * Description:       Show posts and replies from X, Threads and other networks that link to a blog post as labeled comments that link back to the original.
- * Version:           0.3.0
+ * Version:           0.4.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Ronnie Burt
@@ -21,7 +21,7 @@
 defined( 'ABSPATH' ) || exit;
 
 const RB_SOCIAL_TYPE    = 'social';
-const RB_SOCIAL_VERSION = '0.3.0';
+const RB_SOCIAL_VERSION = '0.4.0';
 
 // Abilities for agents and connectors (WordPress 6.9+).
 if ( function_exists( 'wp_register_ability' ) ) {
@@ -229,6 +229,38 @@ function rb_social_profile_url( $platform, $handle ) {
 }
 
 /**
+ * Check a parent comment for a social reply. 0 means top level.
+ * The parent must be on the same post, not in the trash or spam, and (when
+ * moving an existing reply) not the reply itself or one nested under it.
+ *
+ * @return int|WP_Error The parent ID.
+ */
+function rb_social_check_parent( $post_id, $parent_id, $comment_id = 0 ) {
+	$parent_id = (int) $parent_id;
+	if ( 0 === $parent_id ) {
+		return 0;
+	}
+	$parent = get_comment( $parent_id );
+	if ( ! $parent || (int) $parent->comment_post_ID !== (int) $post_id ) {
+		return new WP_Error( 'rb_social_parent', sprintf( 'Comment %d is not on this post.', $parent_id ) );
+	}
+	if ( in_array( $parent->comment_approved, array( 'trash', 'spam', 'post-trashed' ), true ) ) {
+		return new WP_Error( 'rb_social_parent', sprintf( 'Comment %d is in the trash or marked as spam.', $parent_id ) );
+	}
+	if ( $comment_id ) {
+		// Walk up from the new parent; finding the reply itself would make a loop.
+		$check = $parent;
+		while ( $check ) {
+			if ( (int) $check->comment_ID === (int) $comment_id ) {
+				return new WP_Error( 'rb_social_parent', 'A reply cannot be nested under itself or under one of its own replies.' );
+			}
+			$check = $check->comment_parent ? get_comment( $check->comment_parent ) : null;
+		}
+	}
+	return $parent_id;
+}
+
+/**
  * @return int|WP_Error New comment ID.
  */
 function rb_social_add( $post_id, $fields ) {
@@ -256,9 +288,15 @@ function rb_social_add( $post_id, $fields ) {
 	$date     = gmdate( 'Y-m-d H:i:s', $local );
 	$date_gmt = get_gmt_from_date( $date );
 
+	$parent = rb_social_check_parent( $post_id, isset( $fields['parent'] ) ? $fields['parent'] : 0 );
+	if ( is_wp_error( $parent ) ) {
+		return $parent;
+	}
+
 	$comment_id = wp_insert_comment(
 		array(
 			'comment_post_ID'      => (int) $post_id,
+			'comment_parent'       => $parent,
 			'comment_author'       => $name,
 			'comment_author_email' => '',
 			'comment_author_url'   => rb_social_profile_url( $platform, $handle ),
@@ -310,7 +348,7 @@ function rb_social_render_list( $post_id ) {
 		$out   .= sprintf(
 			'<li><strong>%1$s</strong>%2$s <span class="rb-social-admin__meta">%3$s · %4$s%5$s</span><br><span class="rb-social-admin__text">%6$s</span><br><a href="%7$s" target="_blank" rel="noopener">%8$s</a> · <a href="%9$s">%10$s</a> · <button type="button" class="button-link rb-social-admin__remove" data-id="%11$d">%12$s</button></li>',
 			esc_html( $reply->comment_author ),
-			$handle ? ' <span class="rb-social-admin__meta">@' . esc_html( $handle ) . '</span>' : '',
+			( $handle ? ' <span class="rb-social-admin__meta">@' . esc_html( $handle ) . '</span>' : '' ) . ( $reply->comment_parent ? ' <span class="rb-social-admin__meta">↳ ' . esc_html( sprintf( __( 'reply to %s', 'rb-social-replies' ), get_comment_author( $reply->comment_parent ) ) ) . '</span>' : '' ),
 			esc_html( rb_social_platform_label( rb_social_meta( $reply, 'platform' ) ) ),
 			esc_html( mysql2date( get_option( 'date_format' ), $reply->comment_date ) ),
 			'1' === (string) $reply->comment_approved ? '' : ' · ' . esc_html__( 'not approved', 'rb-social-replies' ),
