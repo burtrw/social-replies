@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       RB Social Replies
  * Description:       Show posts and replies from X, Threads and other networks that link to a blog post as labeled comments that link back to the original.
- * Version:           0.2.0
+ * Version:           0.2.1
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Ronnie Burt
@@ -21,7 +21,7 @@
 defined( 'ABSPATH' ) || exit;
 
 const RB_SOCIAL_TYPE    = 'social';
-const RB_SOCIAL_VERSION = '0.2.0';
+const RB_SOCIAL_VERSION = '0.2.1';
 
 // Abilities for agents and connectors (WordPress 6.9+).
 if ( function_exists( 'wp_register_ability' ) ) {
@@ -511,15 +511,22 @@ add_filter(
 	3
 );
 
-// Their own photo when we have one; otherwise the default (initials).
+// Their own photo when we have one (Threads); otherwise the network's logo on
+// a dark tile (X never shares profile photos publicly).
 add_filter(
 	'pre_get_avatar_data',
 	function ( $args, $id_or_email ) {
 		if ( $id_or_email instanceof WP_Comment && RB_SOCIAL_TYPE === $id_or_email->comment_type ) {
 			$avatar = rb_social_meta( $id_or_email, 'avatar' );
-			if ( '' !== $avatar ) {
-				$args['url'] = $avatar;
+			if ( '' === $avatar ) {
+				$platform = rb_social_meta( $id_or_email, 'platform' );
+				if ( ! array_key_exists( $platform, rb_social_platforms() ) ) {
+					$platform = 'other';
+				}
+				$avatar = plugin_dir_url( __FILE__ ) . 'assets/avatars/' . $platform . '.svg?ver=' . RB_SOCIAL_VERSION;
 			}
+			$args['url']          = $avatar;
+			$args['found_avatar'] = true;
 		}
 		return $args;
 	},
