@@ -1,0 +1,15 @@
+.rb-social-admin__list { margin: 0 0 12px; }
+.rb-social-admin__list li { padding: 8px 0; border-bottom: 1px solid #e5e5e5; margin: 0; }
+.rb-social-admin__meta { color: #646970; }
+.rb-social-admin__text { display: inline-block; margin: 2px 0; }
+.rb-social-admin__remove { color: #b32d2e; }
+.rb-social-admin__empty { color: #646970; font-style: italic; }
+.rb-social-admin__row { display: flex; gap: 8px; margin: 8px 0; }
+.rb-social-admin__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.rb-social-admin__grid label,
+.rb-social-admin__full { display: block; font-weight: 500; margin-bottom: 8px; }
+.rb-social-admin__grid input,
+.rb-social-admin__grid select { display: block; width: 100%; margin-top: 4px; font-weight: 400; }
+.rb-social-admin__full textarea,
+.rb-social-admin__full input { margin-top: 4px; font-weight: 400; }
+.rb-social-admin__status { margin-left: 8px; color: #646970; }
