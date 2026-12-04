@@ -77,9 +77,7 @@
 			}
 			current.innerHTML = res.data.list;
 			box.querySelectorAll( '[data-field]' ).forEach( function ( el ) {
-				if ( 'platform' !== el.dataset.field ) {
-					el.value = '';
-				}
+				el.value = '';
 			} );
 			say( i18n.saved );
 		} );
@@ -99,15 +97,34 @@
 		} );
 	} );
 
-	// Pick the network from the link as soon as it's pasted.
-	field( 'url' ).addEventListener( 'change', function () {
-		var host = '';
+	// Pick the network from the link as soon as it's pasted, using the same
+	// domains as the server (window.socialReplies.hosts).
+	function detect( value ) {
+		var url;
 		try {
-			host = new URL( this.value.trim() ).hostname.replace( /^(www\.|mobile\.)/, '' );
+			url = new URL( value.trim() );
 		} catch ( err ) {
-			return;
+			return '';
 		}
-		var map = { 'x.com': 'x', 'twitter.com': 'x', 'threads.com': 'threads', 'threads.net': 'threads', 'bsky.app': 'bluesky', 'linkedin.com': 'linkedin' };
-		field( 'platform' ).value = map[ host ] || 'other';
+		var host = url.hostname.toLowerCase().replace( /^(www\.|m\.|mobile\.)/, '' );
+		var hosts = window.socialReplies.hosts || {};
+		var found = '';
+		Object.keys( hosts ).some( function ( key ) {
+			return ( hosts[ key ] || [] ).some( function ( domain ) {
+				if ( host === domain || host.slice( -( domain.length + 1 ) ) === '.' + domain ) {
+					found = key;
+					return true;
+				}
+				return false;
+			} );
+		} );
+		if ( ! found && /^\/(?:@[^/]+\/\d+|users\/[^/]+\/statuses\/\d+)\/?$/.test( url.pathname ) ) {
+			found = 'mastodon';
+		}
+		return found || 'other';
+	}
+
+	field( 'url' ).addEventListener( 'change', function () {
+		field( 'platform' ).value = detect( this.value );
 	} );
 } )();

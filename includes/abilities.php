@@ -90,7 +90,7 @@ add_action(
 			'social-replies',
 			array(
 				'label'       => __( 'Social replies', 'social-replies' ),
-				'description' => __( 'Posts and replies on X, Threads and other networks that link to a blog post, shown on the post as labeled comments.', 'social-replies' ),
+				'description' => __( 'Posts, comments and replies on social networks and forums that link to a blog post, shown on the post as labeled comments.', 'social-replies' ),
 			)
 		);
 	}
@@ -105,14 +105,14 @@ add_action(
 			'social-replies/fetch-link',
 			array(
 				'label'               => __( 'Preview a social post link', 'social-replies' ),
-				'description'         => __( 'Read what a network publicly shares about a social post, without saving anything: platform, name, handle, text, date and photo. X gives name, handle, text and date. Threads gives name, handle, text and photo (no date). Other networks return only the platform and any handle in the link. Use before social-replies/add-reply to check details.', 'social-replies' ),
+				'description'         => __( 'Read what a network publicly shares about a social post, without saving anything: platform, name, handle, text, date and photo. Use before social-replies/add-reply to check details. What each network fills in:', 'social-replies' ) . ' ' . social_replies_fetch_summary(),
 				'category'            => 'social-replies',
 				'input_schema'        => array(
 					'type'                 => 'object',
 					'properties'           => array(
 						'url' => array(
 							'type'        => 'string',
-							'description' => __( 'Link to the post or reply, e.g. https://x.com/name/status/123', 'social-replies' ),
+							'description' => __( 'Link to the post, comment or reply, e.g. https://www.reddit.com/r/name/comments/abc123/title/', 'social-replies' ),
 						),
 					),
 					'required'             => array( 'url' ),
@@ -151,7 +151,7 @@ add_action(
 			'social-replies/list-replies',
 			array(
 				'label'               => __( 'List social replies on a post', 'social-replies' ),
-				'description'         => __( 'List the social replies (from X, Threads, etc.) shown on a blog post, oldest first. Includes ones that are pending; add include_trash to see trashed ones too.', 'social-replies' ),
+				'description'         => __( 'List the social replies (posts and comments from other networks) shown on a blog post, oldest first. Includes ones that are pending; add include_trash to see trashed ones too.', 'social-replies' ),
 				'category'            => 'social-replies',
 				'input_schema'        => array(
 					'type'                 => 'object',
@@ -223,7 +223,7 @@ add_action(
 			'social-replies/add-reply',
 			array(
 				'label'               => __( 'Add a social reply to a post', 'social-replies' ),
-				'description'         => __( 'Show a post or reply from X, Threads or another network on a blog post, as a labeled comment that links to the original. It goes live right away. Details are fetched from the link (see social-replies/fetch-link); any field you pass replaces the fetched value. Leave text empty for a share with no comment. Give parent (a comment ID from this post, e.g. from social-replies/list-replies or the post\'s comments) to nest it as a reply to that comment; leave it out for top level. Refuses a link already added to the same post.', 'social-replies' ),
+				'description'         => __( 'Show a post, comment or reply from a social network or forum (Reddit, Bluesky, Mastodon, Hacker News, etc.) on a blog post, as a labeled comment that links to the original. It goes live right away. Details are fetched from the link (see social-replies/fetch-link); any field you pass replaces the fetched value. Leave text empty for a share with no comment. Give parent (a comment ID from this post, e.g. from social-replies/list-replies or the post\'s comments) to nest it as a reply to that comment; leave it out for top level. Refuses a link already added to the same post.', 'social-replies' ),
 				'category'            => 'social-replies',
 				'input_schema'        => array(
 					'type'                 => 'object',
@@ -244,7 +244,7 @@ add_action(
 						'name'     => array( 'type' => 'string' ),
 						'handle'   => array(
 							'type'        => 'string',
-							'description' => __( 'Without the @.', 'social-replies' ),
+							'description' => __( 'Without @ or u/.', 'social-replies' ),
 						),
 						'text'     => array( 'type' => 'string' ),
 						'date'     => array(
@@ -331,7 +331,7 @@ add_action(
 						'name'     => array( 'type' => 'string' ),
 						'handle'   => array(
 							'type'        => 'string',
-							'description' => __( 'Without the @.', 'social-replies' ),
+							'description' => __( 'Without @ or u/.', 'social-replies' ),
 						),
 						'text'     => array( 'type' => 'string' ),
 						'date'     => array(
@@ -386,7 +386,7 @@ add_action(
 						update_comment_meta( $comment->comment_ID, '_social_reply_platform', $platform );
 					}
 					if ( isset( $input['handle'] ) ) {
-						$handle = ltrim( sanitize_text_field( $input['handle'] ), '@' );
+						$handle = social_replies_clean_handle( $input['handle'] );
 						update_comment_meta( $comment->comment_ID, '_social_reply_handle', $handle );
 					}
 					if ( isset( $input['platform'] ) || isset( $input['handle'] ) ) {

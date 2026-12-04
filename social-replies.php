@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Social Replies
  * Plugin URI:        https://github.com/burtrw/social-replies
- * Description:       Show posts and replies from X, Threads and other networks that link to a blog post, and pingbacks from other sites, as labeled comments that link back to the original. For block themes.
- * Version:           0.6.0
+ * Description:       Show posts, comments and replies from social networks and forums (Reddit, Bluesky, Mastodon, Hacker News and more) that link to a blog post, and pingbacks from other sites, as labeled comments that link back to the original. For block themes.
+ * Version:           0.7.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            Ronnie Burt
@@ -17,9 +17,9 @@
  * Each social post is stored as a real comment with comment_type "social", so it
  * counts toward the comment total and can be moderated, edited or trashed under
  * Comments. Extra details live in comment meta:
- *   _social_reply_platform    x | threads | bluesky | mastodon | linkedin | other
+ *   _social_reply_platform    a key from social_replies_platforms(), e.g. reddit, or other
  *   _social_reply_source_url  link to the original post
- *   _social_reply_handle      the author's @handle, without the @
+ *   _social_reply_handle      the author's handle, without @ or u/
  *   _social_reply_avatar      photo URL (copied into the Media Library)
  *   _social_reply_avatar_id   attachment ID of that copy
  */
@@ -27,7 +27,7 @@
 defined( 'ABSPATH' ) || exit;
 
 const SOCIAL_REPLIES_TYPE    = 'social';
-const SOCIAL_REPLIES_VERSION = '0.6.0';
+const SOCIAL_REPLIES_VERSION = '0.7.0';
 const SOCIAL_REPLIES_FILE    = __FILE__;
 
 add_action(
@@ -75,165 +75,14 @@ if ( function_exists( 'wp_register_ability' ) ) {
 	require_once __DIR__ . '/includes/abilities.php';
 }
 
-/* -------------------------------------------------------------------------
- * Platforms
- * ---------------------------------------------------------------------- */
-
-function social_replies_platforms() {
-	return array(
-		'x'        => array( 'label' => 'X', 'profile' => 'https://x.com/%s' ),
-		'threads'  => array( 'label' => 'Threads', 'profile' => 'https://www.threads.com/@%s' ),
-		'bluesky'  => array( 'label' => 'Bluesky', 'profile' => 'https://bsky.app/profile/%s' ),
-		'mastodon' => array( 'label' => 'Mastodon', 'profile' => '' ),
-		'linkedin' => array( 'label' => 'LinkedIn', 'profile' => '' ),
-		'other'    => array( 'label' => __( 'the web', 'social-replies' ), 'profile' => '' ),
-	);
-}
-
-function social_replies_platform_label( $platform ) {
-	$platforms = social_replies_platforms();
-	return isset( $platforms[ $platform ] ) ? $platforms[ $platform ]['label'] : $platforms['other']['label'];
-}
-
-function social_replies_detect_platform( $url ) {
-	$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
-	$host = preg_replace( '/^(www\.|mobile\.)/', '', $host );
-	if ( in_array( $host, array( 'x.com', 'twitter.com' ), true ) ) {
-		return 'x';
-	}
-	if ( in_array( $host, array( 'threads.com', 'threads.net' ), true ) ) {
-		return 'threads';
-	}
-	if ( 'bsky.app' === $host ) {
-		return 'bluesky';
-	}
-	if ( 'linkedin.com' === $host ) {
-		return 'linkedin';
-	}
-	if ( preg_match( '#/@[^/]+/\d+#', (string) wp_parse_url( $url, PHP_URL_PATH ) ) ) {
-		return 'mastodon';
-	}
-	return 'other';
-}
+require_once __DIR__ . '/includes/platforms.php';
 
 /* -------------------------------------------------------------------------
- * Fetching details from a link
+ * Photos
  * ---------------------------------------------------------------------- */
 
 /**
- * Read what the network shares publicly about a post. Anything missing is left
- * blank for the author to fill in. X gives name, handle, text and date; Threads
- * gives name, handle, text and profile photo (no date).
- */
-function social_replies_fetch( $url ) {
-	$platform = social_replies_detect_platform( $url );
-	$data     = array(
-		'platform' => $platform,
-		'url'      => $url,
-		'name'     => '',
-		'handle'   => '',
-		'text'     => '',
-		'date'     => '',
-		'avatar'   => '',
-	);
-
-	if ( 'x' === $platform ) {
-		$response = wp_remote_get(
-			add_query_arg(
-				array(
-					'url'          => rawurlencode( $url ),
-					'omit_script'  => 1,
-					'dnt'          => 1,
-				),
-				'https://publish.x.com/oembed'
-			),
-			array( 'timeout' => 10 )
-		);
-		if ( 200 === wp_remote_retrieve_response_code( $response ) ) {
-			$json = json_decode( wp_remote_retrieve_body( $response ), true );
-			if ( is_array( $json ) ) {
-				$html         = isset( $json['html'] ) ? $json['html'] : '';
-				$data['name'] = isset( $json['author_name'] ) ? $json['author_name'] : '';
-				if ( preg_match( '#<p[^>]*>(.*?)</p>#s', $html, $m ) ) {
-					$text         = preg_replace( '#<br\s*/?>#i', "\n", $m[1] );
-					$text = trim( html_entity_decode( wp_strip_all_tags( $text ), ENT_QUOTES, 'UTF-8' ) );
-					// X ends posts with shortened links (usually back to the blog post
-					// itself) and pic.twitter.com image links; drop them from the end.
-					$data['text'] = trim( preg_replace( '#(?:\s*(?:https?://t\.co/\S+|pic\.(?:twitter|x)\.com/\S+))+\s*$#u', '', $text ) );
-				}
-				if ( preg_match( '#\(@([A-Za-z0-9_]+)\)#', $html, $m ) ) {
-					$data['handle'] = $m[1];
-				}
-				if ( preg_match_all( '#<a[^>]*>([^<]+)</a>\s*</blockquote>#', $html, $m ) && ! empty( $m[1] ) ) {
-					$time = strtotime( end( $m[1] ) );
-					if ( $time ) {
-						$data['date'] = gmdate( 'Y-m-d', $time ) . 'T12:00';
-					}
-				}
-			}
-		}
-	} elseif ( 'threads' === $platform ) {
-		$response = wp_remote_get(
-			$url,
-			array(
-				'timeout'    => 10,
-				'user-agent' => 'Mozilla/5.0 (compatible; SocialReplies/' . SOCIAL_REPLIES_VERSION . '; +' . home_url( '/' ) . ')',
-			)
-		);
-		if ( 200 === wp_remote_retrieve_response_code( $response ) ) {
-			$meta = social_replies_og_tags( wp_remote_retrieve_body( $response ) );
-			// og:title looks like "Name (@handle) on Threads".
-			if ( ! empty( $meta['og:title'] ) && preg_match( '#^(.*?)\s*\(@([^)]+)\)#u', $meta['og:title'], $m ) ) {
-				$data['name']   = trim( $m[1] );
-				$data['handle'] = $m[2];
-			}
-			if ( ! empty( $meta['og:description'] ) ) {
-				$data['text'] = $meta['og:description'];
-			}
-			// For text posts og:image is the profile photo; Instagram's CDN marks
-			// profile photos with "-19/" in the path. Media posts show the media.
-			if ( ! empty( $meta['og:image'] ) && false !== strpos( $meta['og:image'], '-19/' ) ) {
-				$data['avatar'] = $meta['og:image'];
-			}
-		}
-	}
-
-	if ( '' === $data['handle'] ) {
-		$data['handle'] = social_replies_handle_from_url( $url, $platform );
-	}
-
-	return $data;
-}
-
-function social_replies_og_tags( $html ) {
-	$tags = array();
-	if ( preg_match_all( '#<meta\s+(?:property|name)="([^"]+)"\s+content="([^"]*)"#i', $html, $m, PREG_SET_ORDER ) ) {
-		foreach ( $m as $match ) {
-			$key = strtolower( $match[1] );
-			if ( ! isset( $tags[ $key ] ) ) {
-				$tags[ $key ] = html_entity_decode( $match[2], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-			}
-		}
-	}
-	return $tags;
-}
-
-function social_replies_handle_from_url( $url, $platform ) {
-	$path = (string) wp_parse_url( $url, PHP_URL_PATH );
-	if ( 'x' === $platform && preg_match( '#^/([A-Za-z0-9_]+)/status/#', $path, $m ) ) {
-		return $m[1];
-	}
-	if ( in_array( $platform, array( 'threads', 'mastodon' ), true ) && preg_match( '#^/@([^/]+)#', $path, $m ) ) {
-		return $m[1];
-	}
-	if ( 'bluesky' === $platform && preg_match( '#^/profile/([^/]+)#', $path, $m ) ) {
-		return $m[1];
-	}
-	return '';
-}
-
-/**
- * Threads photo links are signed and expire, so keep a copy in the Media
+ * Photo links from networks are often signed and expire, so keep a copy in the Media
  * Library, attached to the post. Returns the copy's URL and attachment ID, or
  * the URL unchanged when it is already on this site (or empty when the copy fails).
  *
@@ -314,12 +163,11 @@ function social_replies_is_social( $comment ) {
 	return $comment && SOCIAL_REPLIES_TYPE === $comment->comment_type;
 }
 
-function social_replies_profile_url( $platform, $handle ) {
-	$platforms = social_replies_platforms();
-	if ( '' === $handle || empty( $platforms[ $platform ]['profile'] ) ) {
-		return '';
-	}
-	return sprintf( $platforms[ $platform ]['profile'], rawurlencode( $handle ) );
+/**
+ * A handle as typed or pasted, without a leading @ or u/.
+ */
+function social_replies_clean_handle( $handle ) {
+	return preg_replace( '#^(?:@|/?u/)#', '', trim( sanitize_text_field( (string) $handle ) ) );
 }
 
 /**
@@ -368,10 +216,10 @@ function social_replies_add( $post_id, $fields ) {
 	if ( ! array_key_exists( $platform, social_replies_platforms() ) ) {
 		$platform = social_replies_detect_platform( $url );
 	}
-	$handle = ltrim( sanitize_text_field( $fields['handle'] ), '@' );
+	$handle = social_replies_clean_handle( $fields['handle'] );
 	$name   = sanitize_text_field( $fields['name'] );
 	if ( '' === $name ) {
-		$name = '' !== $handle ? '@' . $handle : social_replies_platform_label( $platform );
+		$name = '' !== $handle ? social_replies_display_handle( $platform, $handle ) : social_replies_platform_label( $platform );
 	}
 
 	$local = current_time( 'timestamp' );
@@ -444,11 +292,11 @@ function social_replies_render_list( $post_id ) {
 	}
 	$out = '<ul class="social-replies-admin__list">';
 	foreach ( $replies as $reply ) {
-		$handle = social_replies_meta( $reply, 'handle' );
+		$handle = social_replies_display_handle( social_replies_meta( $reply, 'platform' ), social_replies_meta( $reply, 'handle' ) );
 		$out   .= sprintf(
 			'<li><strong>%1$s</strong>%2$s <span class="social-replies-admin__meta">%3$s · %4$s%5$s</span><br><span class="social-replies-admin__text">%6$s</span><br><a href="%7$s" target="_blank" rel="noopener">%8$s</a> · <a href="%9$s">%10$s</a> · <button type="button" class="button-link social-replies-admin__remove" data-id="%11$d">%12$s</button></li>',
 			esc_html( $reply->comment_author ),
-			( $handle ? ' <span class="social-replies-admin__meta">@' . esc_html( $handle ) . '</span>' : '' ) . ( $reply->comment_parent ? ' <span class="social-replies-admin__meta">↳ ' . esc_html( sprintf( __( 'reply to %s', 'social-replies' ), get_comment_author( $reply->comment_parent ) ) ) . '</span>' : '' ),
+			( $handle ? ' <span class="social-replies-admin__meta">' . esc_html( $handle ) . '</span>' : '' ) . ( $reply->comment_parent ? ' <span class="social-replies-admin__meta">↳ ' . esc_html( sprintf( __( 'reply to %s', 'social-replies' ), get_comment_author( $reply->comment_parent ) ) ) . '</span>' : '' ),
 			esc_html( social_replies_platform_label( social_replies_meta( $reply, 'platform' ) ) ),
 			esc_html( mysql2date( get_option( 'date_format' ), $reply->comment_date ) ),
 			'1' === (string) $reply->comment_approved ? '' : ' · ' . esc_html__( 'not approved', 'social-replies' ),
@@ -471,23 +319,24 @@ function social_replies_render_box( $post ) {
 		<div class="social-replies-admin__current"><?php echo social_replies_render_list( $post->ID ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped above. ?></div>
 
 		<h4><?php esc_html_e( 'Add a reply', 'social-replies' ); ?></h4>
-		<p class="description"><?php esc_html_e( 'Paste the link to a post or reply on X, Threads or elsewhere, then Fetch. X fills in name, handle, text and date; Threads fills in name, handle, text and photo. Check everything before adding.', 'social-replies' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Paste the link to a post, comment or reply on any network, then Fetch. It fills in what the network shares publicly, which varies by network. Check everything before adding.', 'social-replies' ); ?></p>
 
 		<div class="social-replies-admin__row">
-			<input type="url" class="widefat" data-field="url" placeholder="https://x.com/…/status/…">
+			<input type="url" class="widefat" data-field="url" placeholder="https://…">
 			<button type="button" class="button social-replies-admin__fetch"><?php esc_html_e( 'Fetch', 'social-replies' ); ?></button>
 		</div>
 
 		<div class="social-replies-admin__grid">
 			<label><?php esc_html_e( 'Network', 'social-replies' ); ?>
 				<select data-field="platform">
+					<option value=""><?php esc_html_e( 'Detect from link', 'social-replies' ); ?></option>
 					<?php foreach ( $platforms as $key => $platform ) : ?>
-						<option value="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( 'other' === $key ? __( 'Other', 'social-replies' ) : $platform['label'] ); ?></option>
+						<option value="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( social_replies_platform_option_label( $key, $platform ) ); ?></option>
 					<?php endforeach; ?>
 				</select>
 			</label>
 			<label><?php esc_html_e( 'Name', 'social-replies' ); ?><input type="text" data-field="name"></label>
-			<label><?php esc_html_e( 'Handle', 'social-replies' ); ?><input type="text" data-field="handle" placeholder="<?php esc_attr_e( 'without the @', 'social-replies' ); ?>"></label>
+			<label><?php esc_html_e( 'Handle', 'social-replies' ); ?><input type="text" data-field="handle" placeholder="<?php esc_attr_e( 'without @ or u/', 'social-replies' ); ?>"></label>
 			<label><?php esc_html_e( 'Posted', 'social-replies' ); ?><input type="datetime-local" data-field="date"></label>
 		</div>
 		<label class="social-replies-admin__full"><?php esc_html_e( 'Text (leave empty for a share with no comment)', 'social-replies' ); ?>
@@ -519,6 +368,12 @@ add_action(
 			'socialReplies',
 			array(
 				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+				'hosts'   => array_map(
+					function ( $platform ) {
+						return $platform['hosts'];
+					},
+					social_replies_platforms()
+				),
 				'i18n'    => array(
 					'fetching' => __( 'Fetching…', 'social-replies' ),
 					'fetched'  => __( 'Filled in what the network shares. Check it, then add.', 'social-replies' ),
@@ -541,7 +396,7 @@ function social_replies_ajax_guard() {
 }
 
 add_action(
-	'wp_ajax_social_reply_social_fetch',
+	'wp_ajax_social_replies_fetch',
 	function () {
 		social_replies_ajax_guard();
 		$url = isset( $_POST['url'] ) ? esc_url_raw( wp_unslash( $_POST['url'] ) ) : '';
@@ -553,7 +408,7 @@ add_action(
 );
 
 add_action(
-	'wp_ajax_social_reply_social_add',
+	'wp_ajax_social_replies_add',
 	function () {
 		$post_id = social_replies_ajax_guard();
 		$fields  = array();
@@ -569,7 +424,7 @@ add_action(
 );
 
 add_action(
-	'wp_ajax_social_reply_social_remove',
+	'wp_ajax_social_replies_remove',
 	function () {
 		$post_id    = social_replies_ajax_guard();
 		$comment_id = isset( $_POST['comment_id'] ) ? (int) $_POST['comment_id'] : 0;
@@ -636,7 +491,7 @@ function social_replies_render_comment_box( $comment ) {
 		<tr><th><label for="social_replies_platform"><?php esc_html_e( 'Network', 'social-replies' ); ?></label></th><td>
 			<select id="social_replies_platform" name="social_replies_platform">
 				<?php foreach ( social_replies_platforms() as $key => $p ) : ?>
-					<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $platform, $key ); ?>><?php echo esc_html( 'other' === $key ? __( 'Other', 'social-replies' ) : $p['label'] ); ?></option>
+					<option value="<?php echo esc_attr( $key ); ?>" <?php selected( $platform, $key ); ?>><?php echo esc_html( social_replies_platform_option_label( $key, $p ) ); ?></option>
 				<?php endforeach; ?>
 			</select></td></tr>
 		<tr><th><label for="social_replies_source_url"><?php esc_html_e( 'Original post', 'social-replies' ); ?></label></th><td><input type="url" class="widefat" id="social_replies_source_url" name="social_replies_source_url" value="<?php echo esc_attr( social_replies_meta( $comment, 'source_url' ) ); ?>"></td></tr>
@@ -653,7 +508,7 @@ add_action(
 			return;
 		}
 		$platform = isset( $_POST['social_replies_platform'] ) ? sanitize_key( $_POST['social_replies_platform'] ) : 'other';
-		$handle   = isset( $_POST['social_replies_handle'] ) ? ltrim( sanitize_text_field( wp_unslash( $_POST['social_replies_handle'] ) ), '@' ) : '';
+		$handle   = isset( $_POST['social_replies_handle'] ) ? social_replies_clean_handle( wp_unslash( $_POST['social_replies_handle'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- sanitized in social_replies_clean_handle().
 		update_comment_meta( $comment_id, '_social_reply_platform', array_key_exists( $platform, social_replies_platforms() ) ? $platform : 'other' );
 		update_comment_meta( $comment_id, '_social_reply_handle', $handle );
 		update_comment_meta( $comment_id, '_social_reply_source_url', isset( $_POST['social_replies_source_url'] ) ? esc_url_raw( wp_unslash( $_POST['social_replies_source_url'] ) ) : '' );
@@ -732,19 +587,21 @@ function social_replies_card( $comment ) {
 			$platform = 'other';
 		}
 		$label  = strtolower( social_replies_platform_label( $platform ) );
-		$handle = social_replies_meta( $comment, 'handle' );
+		$handle = social_replies_display_handle( $platform, social_replies_meta( $comment, 'handle' ) );
 		$avatar = social_replies_meta( $comment, 'avatar' );
+		$logo   = file_exists( plugin_dir_path( __FILE__ ) . 'assets/avatars/' . $platform . '.svg' ) ? $platform : 'other';
 		return array(
 			'kind'     => 'social',
 			'modifier' => $platform,
 			'name'     => $comment->comment_author,
-			'sub'      => '' !== $handle ? '@' . $handle : '',
-			/* translators: %s: network name, e.g. x */
+			// Skip the handle when it is the name (Reddit, Hacker News).
+			'sub'      => 0 === strcasecmp( $handle, $comment->comment_author ) ? '' : $handle,
+			/* translators: %s: network name, lowercase, e.g. reddit */
 			'via'      => sprintf( __( 'via %s', 'social-replies' ), $label ),
 			'source'   => social_replies_meta( $comment, 'source_url' ),
-			/* translators: %s: network name, e.g. x */
+			/* translators: %s: network name, lowercase, e.g. reddit */
 			'view'     => sprintf( __( 'view on %s →', 'social-replies' ), $label ),
-			'avatar'   => '' !== $avatar ? $avatar : $base . $platform . '.svg' . $ver,
+			'avatar'   => '' !== $avatar ? $avatar : $base . $logo . '.svg' . $ver,
 			'counts'   => true,
 		);
 	}
@@ -805,7 +662,7 @@ add_filter(
 	3
 );
 
-// Their own photo when we have one (Threads); otherwise a tile: the network's
+// Their own photo when we have one; otherwise a tile: the network's
 // logo, ↗ for other websites, the site icon for this blog.
 add_filter(
 	'pre_get_avatar_data',
@@ -910,7 +767,7 @@ add_filter(
 		);
 		if ( 'social' === $card['kind'] && '' === trim( $card['comment']->comment_content ) ) {
 			$platform = social_replies_platform_label( $card['modifier'] );
-			/* translators: %s: network name, e.g. X */
+			/* translators: %s: network name, e.g. Reddit */
 			$shared = '<p>' . esc_html( sprintf( __( 'Shared this on %s.', 'social-replies' ), $platform ) ) . '</p>';
 			return '<div class="wp-block-comment-content social-reply__share">' . $shared . $view . '</div>';
 		}

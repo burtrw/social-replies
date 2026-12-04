@@ -3,13 +3,13 @@
  * Everything sits inside :where(), so it has no specificity and any theme
  * rule wins. Classes themes can style:
  *   li.social-reply                     every card from elsewhere
- *   li.social-reply--x / --threads / …  social replies, by network
+ *   li.social-reply--reddit / --bluesky / …  social replies, by network
  *   li.social-reply--web                pingbacks from other sites
  *   li.social-reply--self               pingbacks from this site
  *   li.social-reply--share              a share with no text
- *   .social-reply__handle               @handle or domain after the name
- *   .social-reply__via                  "· via x" after the date
- *   .social-reply__view                 "view on x →" link line
+ *   .social-reply__handle               @handle, u/name or domain after the name
+ *   .social-reply__via                  "· via reddit" after the date
+ *   .social-reply__view                 "view on reddit →" link line
  *   .social-replies-summary               "// 2 comments · 3 mentions elsewhere"
  */
 :where(.social-reply__handle) {

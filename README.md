@@ -8,7 +8,7 @@ Show the conversation that happens *elsewhere* right on your WordPress posts.
   <sub>Real examples from <a href="https://ronnieburt.com/wordpress-is-my-open-claw-now/">ronnieburt.com</a>, styled by the site's own block theme.</sub>
 </p>
 
-When someone posts about or replies to one of your posts on X, Threads or another network, paste the link and it shows up on your post as a labeled comment card. It shows their name and @handle, says where it came from ("via x"), and links back to the original. Pingbacks from other blogs get the same treatment, and a short line above your comments sums it all up:
+When someone posts about, comments on or replies to one of your posts on Reddit, Bluesky, Mastodon, Hacker News or another network, paste the link and it shows up on your post as a labeled comment card. It shows their name and handle, says where it came from ("via reddit"), and links back to the original. Pingbacks from other blogs get the same treatment, and a short line above your comments sums it all up:
 
 ```
 // 3 comments · 5 mentions elsewhere
@@ -20,7 +20,7 @@ Built for **block themes**. It works with the core Comments block and takes its 
 
 You don't have to paste links by hand. Social Replies gives AI agents tools to manage these replies for you, so you can ask Claude or another agent something like:
 
-> *"Find posts on X and Threads that link to my latest article and add them as replies."*
+> *"Find where people are talking about my latest article and add those posts and comments as replies."*
 
 The agent finds the posts with its own web search. Then it uses the plugin to:
 
@@ -38,10 +38,16 @@ It works through MCP clients, the WordPress.com connector, or plain REST, on Wor
 - **Fetch from a link.** Paste a link and click **Fetch**, and it fills in what the network shares publicly:
   | Network | Fills in |
   |---|---|
-  | X | name, @handle, text, date (trailing `t.co` links removed) |
-  | Threads | name, @handle, text, profile photo (no date) |
-  | Others | the network and any @handle in the link; you fill in the rest |
-- **Photos.** Threads photo links expire, so the plugin saves a copy to your Media Library, attached to the post. Replies without a photo show the network's logo instead (X never shares photos publicly).
+  | Bluesky | name, handle, text, date, photo |
+  | Hacker News | name, text, date (stories and comments) |
+  | Mastodon (any server) | name, handle, text, date, photo |
+  | Reddit | u/name, text, date, photo, for posts and comments (share and `redd.it` links too) |
+  | Threads | name, handle, text, photo (no date) |
+  | X | name, handle, text, date (trailing `t.co` links removed) |
+  | YouTube | channel, handle, video title (nothing for comment links) |
+  | Facebook, Instagram, LinkedIn, Tumblr | the network and any handle in the link; you fill in the rest |
+  | Any other site | nothing; you fill it in |
+- **Photos.** Photo links from networks often expire, so the plugin saves a copy to your Media Library, attached to the post. Replies without a photo show the network's logo instead.
 - **Pingbacks and trackbacks** from other sites become "elsewhere" cards: the page title, its domain, "· linked here", and **read on example.com →**.
 - **Self-pingbacks** (your own posts linking to each other) show as "from this blog" with your site icon. They don't count as mentions elsewhere.
 - **Nesting.** A social reply can sit under any comment on the post, including another social reply. Your theme's comment threading renders it.
@@ -63,7 +69,7 @@ Download the latest release zip (or clone this repo into `wp-content/plugins/soc
 2. Paste the link to the post or reply and click **Fetch**.
 3. Check the fields, then click **Add to this post**. It's live right away.
 
-Leave **Text** empty for a share with no comment; the card then reads "Shared this on X."
+Leave **Text** empty for a share with no comment; the card then reads "Shared this on Bluesky." (or whichever network).
 
 To change one later, use **Comments → Edit**. A "Social reply" panel there holds the network, original link, handle and photo.
 
@@ -94,13 +100,13 @@ The cards are your theme's own comment blocks, so they already match your theme.
 | Class | What |
 |---|---|
 | `li.social-reply` | every card from elsewhere |
-| `li.social-reply--x`, `--threads`, `--bluesky`, `--mastodon`, `--linkedin`, `--other` | social replies, by network |
+| `li.social-reply--reddit`, `--bluesky`, `--mastodon`, `--hackernews`, `--threads`, `--x`, `--youtube`, `--linkedin`, `--facebook`, `--instagram`, `--tumblr`, `--other` | social replies, by network |
 | `li.social-reply--web` | pingbacks from other sites |
 | `li.social-reply--self` | pingbacks from your own site |
 | `li.social-reply--share` | a share with no text |
-| `.social-reply__handle` | @handle or domain after the name |
-| `.social-reply__via` | "· via x" after the date |
-| `.social-reply__view` | the "view on x →" line |
+| `.social-reply__handle` | @handle, u/name or domain after the name |
+| `.social-reply__via` | "· via reddit" after the date |
+| `.social-reply__view` | the "view on reddit →" line |
 | `.social-replies-summary` | the summary line under the comments title |
 
 ## Filters
@@ -117,6 +123,17 @@ add_filter( 'social_replies_own_hosts', function ( $hosts ) {
 
 // Image for "from this blog" cards (default: the site icon, or a neutral tile).
 add_filter( 'social_replies_self_avatar', fn() => get_theme_file_uri( 'assets/images/me.svg' ) );
+
+// Add a network, or change one. See includes/platforms.php for every option,
+// including a fetch callback that fills in details from a link.
+add_filter( 'social_replies_platforms', function ( $platforms ) {
+	$platforms['lemmy'] = [
+		'label'   => 'Lemmy',
+		'hosts'   => [ 'lemmy.world' ],
+		'profile' => 'https://lemmy.world/u/%s',
+	];
+	return $platforms;
+} );
 ```
 
 ## Good manners
@@ -129,7 +146,7 @@ By default, deleting the plugin leaves your data in place: social replies stay u
 
 ## Notes
 
-- Fetch reads public pages from your server. X and Threads may answer differently, or not at all, depending on where your site is hosted. When Fetch comes back empty, fill in the fields yourself.
+- Fetch reads public pages and APIs from your server. Some networks (Reddit, X and Threads especially) may answer differently, or not at all, depending on where your site is hosted, and Mastodon servers that only show posts to signed-in users share nothing. When Fetch comes back empty, fill in the fields yourself.
 - Classic (non-block) themes aren't supported.
 
 ## License
